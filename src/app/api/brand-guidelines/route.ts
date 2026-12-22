@@ -4,9 +4,9 @@ import {
   DEFAULT_BRAND_GUIDELINES_ID,
 } from "@/lib/brand-defaults";
 import {
-  createServerSupabaseClient,
-  isSupabaseServerConfigured,
-} from "@/lib/supabase/server";
+  createAdminSupabaseClient,
+  isSupabaseAdminConfigured,
+} from "@/lib/supabase/admin";
 import { brandGuidelinesSchema, type BrandGuidelines } from "@/types/domain";
 
 interface BrandGuidelinesRow {
@@ -34,7 +34,7 @@ function mapRowToDomain(row: BrandGuidelinesRow): BrandGuidelines {
 }
 
 export async function GET() {
-  if (!isSupabaseServerConfigured()) {
+  if (!isSupabaseAdminConfigured()) {
     return NextResponse.json({
       data: DEFAULT_BRAND_GUIDELINES,
       source: "fallback",
@@ -42,7 +42,7 @@ export async function GET() {
   }
 
   try {
-    const supabase = await createServerSupabaseClient();
+    const supabase = createAdminSupabaseClient();
     const { data, error } = await supabase
       .from("brand_guidelines")
       .select("*")
@@ -99,7 +99,7 @@ export async function PUT(request: Request) {
 
   const payload = parsed.data;
 
-  if (!isSupabaseServerConfigured()) {
+  if (!isSupabaseAdminConfigured()) {
     return NextResponse.json({
       data: {
         ...payload,
@@ -111,7 +111,7 @@ export async function PUT(request: Request) {
   }
 
   try {
-    const supabase = await createServerSupabaseClient();
+    const supabase = createAdminSupabaseClient();
     const { data, error } = await supabase
       .from("brand_guidelines")
       .upsert(
