@@ -1,0 +1,137 @@
+import { randomUUID } from "node:crypto";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { FIT_MODES } from "@/types/domain";
+import { DEFAULT_BRAND_GUIDELINES } from "@/lib/brand-defaults";
+import { getCampaignById, updateMediaVariant } from "@/lib/campaign-store";
+import { ASPECT_DIMENSIONS, processImageVariant } from "@/lib/media-processor";
+import {
+  VIDEO_ASPECT_DIMENSIONS,
+  processVideoVariant,
+} from "@/lib/video-processor";
+import { getMediaUrl, readMediaBuffer, saveMediaBuffer } from "@/lib/storage";
+
+const patchVariantSchema = z.object({
+  fitMode: z.enum(FIT_MODES).optional(),
+  focalX: z.number().min(0).max(1).optional(),
+  focalY: z.number().min(0).max(1).optional(),
+  aspectRatio: z
+    .string()
+    .refine(
+      (val) => val in ASPECT_DIMENSIONS || val in VIDEO_ASPECT_DIMENSIONS,
+      "Unsupported aspect ratio"
+    )
+    .optional(),
+  selected: z.boolean().optional(),
+});
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string; variantId: string }> }
+) {
+  const { id, variantId } = await context.params;
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  const parsed = patchVariantSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Validation failed", details: parsed.error.flatten() },
+      { status: 400 }
+    );
+  }
+
+  const bundle = await getCampaignById(id);
+  if (!bundle) {
+    return NextResponse.json({ error: "Campaign not found" }, { status: 404 });
+  }
+
+  const existing = bundle.mediaVariants.find((v) => v.id === variantId);
+  if (!existing) {
+    return NextResponse.json({ error: "Media variant not found" }, { status: 404 });
+  }
+
+  const patch = parsed.data;
+  const needsRerender =
+    (patch.fitMode !== undefined && patch.fitMode !== existing.fitMode) ||
+    (patch.focalX !== undefined && Math.abs(patch.focalX - existing.focalX) > 0.001) ||
+    (patch.focalY !== undefined && Math.abs(patch.focalY - existing.focalY) > 0.001) ||
+    (patch.aspectRatio !== undefined && patch.aspectRatio !== existing.aspectRatio);
+
+  let nextR2Key = existing.processedR2Key ?? null;
+
+  if (needsRerender) {
+    const asset = bundle.mediaAssets.find((a) => a.id === existing.mediaAssetId);
+    if (!asset) {
+      return NextResponse.json(
+        { error: "Source media asset not found" },
+        { status: 404 }
+      );
+    }
+
+    const post = bundle.platformPosts.find((p) => p.id === existing.platformPostId);
+    const platformSlug = post?.platform ?? "generic";
+
+    const sourceBuffer = await readMediaBuffer(asset.r2Key);
+    const versionTag = randomUUID().slice(0, 8);
+    const isVideo =
+      asset.mediaType === "video" || asset.mimeType.startsWith("video/");
+
+    if (isVideo) {
+      const ext = asset.r2Key.split(".").pop()?.toLowerCase() ?? "mp4";
+      const processedVideo = await processVideoVariant({
+        sourceBuffer,
+        sourceExt: ext,
+        aspectRatio: patch.aspectRatio ?? existing.aspectRatio,
+        fitMode: patch.fitMode ?? existing.fitMode,
+        focalX: patch.focalX ?? existing.focalX,
+        focalY: patch.focalY ?? existing.focalY,
+        brandBgHex: DEFAULT_BRAND_GUIDELINES.brandColors.background,
+      });
+
+      nextR2Key = `campaigns/${id}/processed/${platformSlug}/${variantId}-${versionTag}.mp4`;
+      await saveMediaBuffer(
+        nextR2Key,
+        processedVideo.buffer,
+        processedVideo.contentType
+      );
+    } else {
+      const processed = await processImageVariant({
+        sourceBuffer,
+        aspectRatio: patch.aspectRatio ?? existing.aspectRatio,
+        fitMode: patch.fitMode ?? existing.fitMode,
+        focalX: patch.focalX ?? existing.focalX,
+        focalY: patch.focalY ?? existing.focalY,
+        brandBgHex: DEFAULT_BRAND_GUIDELINES.brandColors.background,
+      });
+
+      nextR2Key = `campaigns/${id}/processed/${platformSlug}/${variantId}-${versionTag}.jpg`;
+      await saveMediaBuffer(nextR2Key, processed.buffer, processed.contentType);
+    }
+  }
+
+  const updated = await updateMediaVariant(id, variantId, {
+    fitMode: patch.fitMode ?? existing.fitMode,
+    focalX: patch.focalX ?? existing.focalX,
+    focalY: patch.focalY ?? existing.focalY,
+    aspectRatio: patch.aspectRatio ?? existing.aspectRatio,
+    selected: patch.selected ?? existing.selected,
+    processedR2Key: nextR2Key,
+  });
+
+  if (!updated) {
+    return NextResponse.json({ error: "Failed to update variant" }, { status: 500 });
+  }
+
+  return NextResponse.json({
+    data: {
+      ...updated,
+      url: updated.processedR2Key ? getMediaUrl(updated.processedR2Key) : null,
+    },
+  });
+}

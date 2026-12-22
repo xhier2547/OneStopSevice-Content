@@ -1,0 +1,1158 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  AlertTriangle,
+  CheckCircle2,
+  CalendarClock,
+  RefreshCw,
+  Save,
+  Crosshair,
+  Loader2,
+  X,
+  Plus,
+  LayoutGrid,
+  SlidersHorizontal,
+  Eye,
+  Send,
+  RotateCcw,
+} from "lucide-react";
+import { SocialFeedMockup } from "@/components/campaigns/social-feed-mockup";
+import {
+  PLATFORMS,
+  PLATFORM_SPECS,
+  type Campaign,
+  type CampaignStatus,
+  type FitMode,
+  type MediaAsset,
+  type Platform,
+  type PlatformMediaVariant,
+  type PlatformPost,
+} from "@/types/domain";
+import { DEFAULT_BRAND_GUIDELINES } from "@/lib/brand-defaults";
+import { countXWeightedChars, findNgWords, X_MAX_WEIGHT } from "@/lib/x-text";
+import { cn } from "@/lib/utils";
+import { useLanguage } from "@/components/i18n/language-provider";
+import type { SafeSocialConnection } from "@/lib/publish-store";
+
+export interface MediaAssetWithUrl extends MediaAsset {
+  url: string;
+}
+
+export interface MediaVariantWithUrl extends PlatformMediaVariant {
+  url: string | null;
+}
+
+export interface ReviewStudioInitialData {
+  campaign: Campaign;
+  mediaAssets: MediaAssetWithUrl[];
+  platformPosts: PlatformPost[];
+  mediaVariants: MediaVariantWithUrl[];
+}
+
+const FIT_MODES: { value: FitMode; label: string }[] = [
+  { value: "smart_crop", label: "Smart Crop" },
+  { value: "blur_pad", label: "Blur Pad" },
+  { value: "solid_pad", label: "Solid Pad" },
+];
+
+export function ReviewStudio({
+  initialData,
+  initialPlatform,
+  connections = [],
+}: {
+  initialData: ReviewStudioInitialData;
+  initialPlatform?: Platform;
+  connections?: SafeSocialConnection[];
+}) {
+  const { t } = useLanguage();
+  const [campaignStatus, setCampaignStatus] = useState<CampaignStatus>(
+    initialData.campaign.status
+  );
+  const [posts, setPosts] = useState<PlatformPost[]>(initialData.platformPosts);
+  const [variants, setVariants] = useState<MediaVariantWithUrl[]>(
+    initialData.mediaVariants
+  );
+  const [activePlatform, setActivePlatform] = useState<Platform>(
+    initialPlatform ?? "linkedin"
+  );
+  const [viewMode, setViewMode] = useState<"edit" | "side_by_side">("edit");
+  const [leftTab, setLeftTab] = useState<"media" | "preview">("media");
+  const [activeVariantIdx, setActiveVariantIdx] = useState(0);
+
+  const [savingPost, setSavingPost] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [publishingAll, setPublishingAll] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
+  const [rerenderingVariantId, setRerenderingVariantId] = useState<
+    string | null
+  >(null);
+  const [instruction, setInstruction] = useState("");
+  const [newTag, setNewTag] = useState("");
+  const [scheduleInput, setScheduleInput] = useState("");
+  const [notice, setNotice] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  const currentPost = posts.find((p) => p.platform === activePlatform)!;
+  const spec = PLATFORM_SPECS[activePlatform];
+  const activeConn = connections.find((c) => c.platform === activePlatform);
+  const isRealLiveConnected =
+    activeConn?.status === "connected" &&
+    activeConn.accountType !== "sandbox" &&
+    activeConn.hasToken;
+
+  const platformVariants = useMemo(
+    () =>
+      variants
+        .filter((v) => v.platformPostId === currentPost.id)
+        .sort((a, b) => a.sortOrder - b.sortOrder),
+    [variants, currentPost.id]
+  );
+
+  const safeIdx = Math.min(activeVariantIdx, Math.max(0, platformVariants.length - 1));
+  const activeVariant = platformVariants[safeIdx];
+  const activeAsset = activeVariant
+    ? initialData.mediaAssets.find((a) => a.id === activeVariant.mediaAssetId)
+    : undefined;
+
+  const selectedCount = platformVariants.filter((v) => v.selected).length;
+  const isOverMaxImages = selectedCount > spec.maxImages;
+
+  const fullTextForCheck = `${currentPost.editedCaptionJp} ${currentPost.hashtags.join(" ")}`;
+  const xWeight = useMemo(
+    () => countXWeightedChars(currentPost.editedCaptionJp),
+    [currentPost.editedCaptionJp]
+  );
+  const matchedNgWords = useMemo(
+    () => findNgWords(fullTextForCheck, DEFAULT_BRAND_GUIDELINES.ngWords),
+    [fullTextForCheck]
+  );
+
+  const isVideoCampaign = initialData.campaign.postType === "video";
+  const allowedRatios = useMemo(
+    () =>
+      isVideoCampaign
+        ? [spec.videoDefaultAspectRatio, ...spec.videoAlternateRatios]
+        : [spec.defaultAspectRatio, ...spec.alternateRatios],
+    [spec, isVideoCampaign]
+  );
+
+  function updateLocalPost(patch: Partial<PlatformPost>) {
+    setPosts((prev) =>
+      prev.map((p) => (p.platform === activePlatform ? { ...p, ...patch } : p))
+    );
+  }
+
+  async function savePost(extraPatch?: Partial<PlatformPost>) {
+    setSavingPost(true);
+    setNotice(null);
+
+    try {
+      const payload = {
+        editedCaptionJp: currentPost.editedCaptionJp,
+        hashtags: currentPost.hashtags,
+        enabled: currentPost.enabled,
+        ...extraPatch,
+      };
+
+      const res = await fetch(
+        `/api/campaigns/${initialData.campaign.id}/posts/${activePlatform}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }
+      );
+      const json = await res.json();
+      if (!res.ok) {
+        setNotice({ type: "error", text: json.error ?? "保存に失敗しました。" });
+        return;
+      }
+
+      setPosts((prev) =>
+        prev.map((p) => (p.platform === activePlatform ? json.data : p))
+      );
+      setCampaignStatus(json.campaignStatus);
+      setNotice({
+        type: "success",
+        text: extraPatch?.publishStatus === "scheduled"
+          ? `${spec.label} を予約済み（Dry-Run）に設定しました。`
+          : extraPatch?.publishStatus === "approved"
+            ? `${spec.label} を承認しました。`
+            : `${spec.label} の内容を保存しました。`,
+      });
+    } catch {
+      setNotice({ type: "error", text: "通信エラーが発生しました。" });
+    } finally {
+      setSavingPost(false);
+    }
+  }
+
+  async function handlePublishAll() {
+    setPublishingAll(true);
+    setNotice(null);
+    try {
+      const res = await fetch(
+        `/api/campaigns/${initialData.campaign.id}/publish-all`,
+        { method: "POST" }
+      );
+      const json = await res.json();
+      if (!res.ok) {
+        setNotice({
+          type: "error",
+          text: json.error ?? "一括公開に失敗しました。",
+        });
+        return;
+      }
+
+      setPosts(json.data);
+      setCampaignStatus(json.campaignStatus);
+      setNotice({
+        type: json.failedCount > 0 ? "error" : "success",
+        text: `4SNSまとめて公開完了: 成功 ${json.publishedCount}件 / 失敗 ${json.failedCount}件（Sandbox Feed で確認できます）`,
+      });
+    } catch {
+      setNotice({ type: "error", text: "通信エラーが発生しました。" });
+    } finally {
+      setPublishingAll(false);
+    }
+  }
+
+  async function handlePublish(
+    simulateFailure = false,
+    modeOverride?: "dry_run" | "live"
+  ) {
+    setPublishing(true);
+    setNotice(null);
+    try {
+      const res = await fetch(
+        `/api/campaigns/${initialData.campaign.id}/posts/${activePlatform}/publish`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ simulateFailure, mode: modeOverride }),
+        }
+      );
+      const json = await res.json();
+      if (!res.ok) {
+        setNotice({ type: "error", text: json.error ?? "配信処理に失敗しました。" });
+        return;
+      }
+
+      setPosts((prev) =>
+        prev.map((p) => (p.platform === activePlatform ? json.data : p))
+      );
+      setCampaignStatus(json.campaignStatus);
+
+      if (json.result?.ok) {
+        setNotice({
+          type: "success",
+          text: `${spec.label} を公開しました（${json.result.mode === "live" ? "Live" : "Dry-Run"} / ID: ${json.result.externalPostId}）。`,
+        });
+      } else {
+        setNotice({
+          type: "error",
+          text: json.result?.errorMessage ?? `${spec.label} の公開に失敗しました。`,
+        });
+      }
+    } catch {
+      setNotice({ type: "error", text: "通信エラーが発生しました。" });
+    } finally {
+      setPublishing(false);
+    }
+  }
+
+  async function handleRegenerate() {
+    setRegenerating(true);
+    setNotice(null);
+    try {
+      const res = await fetch(
+        `/api/campaigns/${initialData.campaign.id}/posts/${activePlatform}/regenerate`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ instruction: instruction.trim() || undefined }),
+        }
+      );
+      const json = await res.json();
+      if (!res.ok) {
+        setNotice({ type: "error", text: json.error ?? "再生成に失敗しました。" });
+        return;
+      }
+      setPosts((prev) =>
+        prev.map((p) => (p.platform === activePlatform ? json.data : p))
+      );
+      setCampaignStatus(json.campaignStatus);
+      setInstruction("");
+      const sourceLabel =
+        json.aiSource === "claude"
+          ? "Claude"
+          : json.aiSource === "gemini"
+            ? "Gemini"
+            : "Fallback";
+      setNotice({
+        type: "success",
+        text: `${spec.label} のコピーを再生成しました（${sourceLabel}）。`,
+      });
+    } catch {
+      setNotice({ type: "error", text: "通信エラーが発生しました。" });
+    } finally {
+      setRegenerating(false);
+    }
+  }
+
+  async function patchVariant(
+    variantId: string,
+    patch: {
+      fitMode?: FitMode;
+      focalX?: number;
+      focalY?: number;
+      aspectRatio?: string;
+      selected?: boolean;
+    }
+  ) {
+    setRerenderingVariantId(variantId);
+    setNotice(null);
+    try {
+      const res = await fetch(
+        `/api/campaigns/${initialData.campaign.id}/variants/${variantId}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        }
+      );
+      const json = await res.json();
+      if (!res.ok) {
+        setNotice({
+          type: "error",
+          text: json.error ?? "画像の再生成に失敗しました。",
+        });
+        return;
+      }
+      setVariants((prev) =>
+        prev.map((v) => (v.id === variantId ? json.data : v))
+      );
+    } catch {
+      setNotice({ type: "error", text: "画像の更新中にエラーが発生しました。" });
+    } finally {
+      setRerenderingVariantId(null);
+    }
+  }
+
+  function handleFocalClick(e: React.MouseEvent<HTMLDivElement>) {
+    if (!activeVariant || activeVariant.fitMode !== "smart_crop") return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const focalX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const focalY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    patchVariant(activeVariant.id, { focalX, focalY });
+  }
+
+  function addHashtag() {
+    const raw = newTag.trim();
+    if (!raw) return;
+    const tag = raw.startsWith("#") ? raw : `#${raw}`;
+    if (!currentPost.hashtags.includes(tag)) {
+      updateLocalPost({ hashtags: [...currentPost.hashtags, tag] });
+    }
+    setNewTag("");
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <header className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between border-b border-zinc-200 pb-5">
+        <div className="space-y-1">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-900"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            {t("Dashboard に戻る", "Back to Dashboard")}
+          </Link>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">
+              {initialData.campaign.title}
+            </h1>
+            <span className="text-[11px] font-medium uppercase tracking-wide px-2.5 py-0.5 rounded-full bg-zinc-100 border border-zinc-200 text-zinc-700">
+              {campaignStatus.replace("_", " ")}
+            </span>
+            <span className="text-[11px] font-medium uppercase tracking-wide px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800">
+              Dry-Run
+            </span>
+          </div>
+          <p className="text-xs text-zinc-500">
+            {isVideoCampaign
+              ? "Video / Reels"
+              : initialData.campaign.postType === "carousel"
+                ? `Carousel (${initialData.mediaAssets.length} 枚)`
+                : "Single Image"}{" "}
+            ・各プラットフォームのメディア比率と日本語コピーを個別に調整できます。
+          </p>
+        </div>
+
+        {/* View Mode Toggle + Publish All */}
+        <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
+          <button
+            type="button"
+            disabled={publishingAll || publishing}
+            onClick={handlePublishAll}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60 transition-colors cursor-pointer"
+          >
+            {publishingAll ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Send className="w-3.5 h-3.5" />
+            )}
+            {t(
+              "4SNSまとめて公開 (Sandbox)",
+              "Publish All 4 (Sandbox)"
+            )}
+          </button>
+
+          <div className="inline-flex rounded-lg border border-zinc-200 bg-white p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode("edit")}
+              className={cn(
+                "inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer",
+                viewMode === "edit"
+                  ? "bg-zinc-900 text-white"
+                  : "text-zinc-600 hover:text-zinc-900"
+              )}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              {t("編集モード", "Edit Mode")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("side_by_side")}
+              className={cn(
+                "inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer",
+                viewMode === "side_by_side"
+                  ? "bg-zinc-900 text-white"
+                  : "text-zinc-600 hover:text-zinc-900"
+              )}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              {t("4SNS一括プレビュー", "4-SNS Preview")}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {viewMode === "side_by_side" ? (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+          {PLATFORMS.map((platform) => {
+            const p = posts.find((x) => x.platform === platform)!;
+            const pVariants = variants.filter((v) => v.platformPostId === p.id);
+            return (
+              <SocialFeedMockup
+                key={platform}
+                platform={platform}
+                post={p}
+                variants={pVariants}
+                brandName={DEFAULT_BRAND_GUIDELINES.brandName}
+                onEditClick={() => {
+                  setActivePlatform(platform);
+                  setActiveVariantIdx(0);
+                  setViewMode("edit");
+                }}
+              />
+            );
+          })}
+        </div>
+      ) : (
+      <>
+      {/* Platform tabs */}
+      <div className="flex flex-wrap gap-2">
+        {PLATFORMS.map((platform) => {
+          const p = posts.find((x) => x.platform === platform)!;
+          const s = PLATFORM_SPECS[platform];
+          const isActive = activePlatform === platform;
+          return (
+            <button
+              key={platform}
+              type="button"
+              onClick={() => {
+                setActivePlatform(platform);
+                setActiveVariantIdx(0);
+                setNotice(null);
+              }}
+              className={cn(
+                "flex items-center gap-2 px-4 py-2 rounded-lg border text-sm font-medium transition-colors cursor-pointer",
+                isActive
+                  ? "bg-zinc-900 text-white border-zinc-900"
+                  : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50"
+              )}
+            >
+              <span>{s.label}</span>
+              <span
+                className={cn(
+                  "text-[10px] px-1.5 py-0.5 rounded-full uppercase",
+                  p.publishStatus === "scheduled"
+                    ? "bg-indigo-100 text-indigo-800"
+                    : p.publishStatus === "approved"
+                      ? "bg-emerald-100 text-emerald-800"
+                      : isActive
+                        ? "bg-zinc-700 text-zinc-200"
+                        : "bg-zinc-100 text-zinc-500"
+                )}
+              >
+                {p.publishStatus}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {notice && (
+        <div
+          className={cn(
+            "flex items-center gap-2 rounded-xl border px-4 py-3 text-sm",
+            notice.type === "success"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "border-red-200 bg-red-50 text-red-800"
+          )}
+        >
+          {notice.type === "success" ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+          )}
+          <span>{notice.text}</span>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+        {/* Left: Processed Image Preview & Interactive Focal Point OR Live SNS Mockup */}
+        <section className="rounded-xl border border-zinc-200 bg-white p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-0.5">
+              <button
+                type="button"
+                onClick={() => setLeftTab("media")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer",
+                  leftTab === "media"
+                    ? "bg-white text-zinc-900 shadow-xs"
+                    : "text-zinc-500 hover:text-zinc-800"
+                )}
+              >
+                <Crosshair className="w-3.5 h-3.5" />
+                {t("メディア編集", "Media Editor")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setLeftTab("preview")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer",
+                  leftTab === "preview"
+                    ? "bg-white text-zinc-900 shadow-xs"
+                    : "text-zinc-500 hover:text-zinc-800"
+                )}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                {t("SNSフィードプレビュー", "Feed Preview")}
+              </button>
+            </div>
+            {leftTab === "media" && activeVariant && (
+              <span className="text-xs font-mono px-2 py-0.5 rounded bg-zinc-100 text-zinc-700">
+                {activeVariant.aspectRatio}
+              </span>
+            )}
+          </div>
+
+          {leftTab === "preview" ? (
+            <SocialFeedMockup
+              platform={activePlatform}
+              post={currentPost}
+              variants={platformVariants}
+              brandName={DEFAULT_BRAND_GUIDELINES.brandName}
+            />
+          ) : (
+          <>
+          {activeVariant && (
+            <div className="relative rounded-xl border border-zinc-200 bg-zinc-100 overflow-hidden flex items-center justify-center min-h-[280px]">
+              {activeVariant.url ? (
+                isVideoCampaign ? (
+                  <video
+                    key={activeVariant.url}
+                    src={activeVariant.url}
+                    controls
+                    playsInline
+                    className="max-h-[420px] w-auto rounded-lg bg-black"
+                  />
+                ) : (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={activeVariant.url}
+                    alt="Processed preview"
+                    className="max-h-[420px] w-auto object-contain"
+                  />
+                )
+              ) : null}
+              {rerenderingVariantId === activeVariant.id && (
+                <div className="absolute inset-0 bg-white/75 flex items-center justify-center gap-2 text-xs font-medium text-zinc-800">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  {isVideoCampaign ? "動画を変換中..." : "画像を再生成中..."}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Carousel thumbnail selector */}
+          {platformVariants.length > 1 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-zinc-700">
+                  {t(
+                    `使用画像選択（${selectedCount} / ${spec.maxImages} 枚上限）`,
+                    `Select Media (${selectedCount} / ${spec.maxImages} max)`
+                  )}
+                </span>
+                {isOverMaxImages && (
+                  <span className="text-red-600 font-medium">
+                    {t("上限を超えています", "Over limit")}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {platformVariants.map((variant, idx) => (
+                  <div
+                    key={variant.id}
+                    className={cn(
+                      "rounded-lg border p-1 bg-white space-y-1",
+                      idx === safeIdx ? "border-zinc-900" : "border-zinc-200"
+                    )}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setActiveVariantIdx(idx)}
+                      className="block rounded overflow-hidden cursor-pointer"
+                    >
+                      {variant.url && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={variant.url}
+                          alt={`Variant ${idx + 1}`}
+                          className="w-16 h-16 object-cover"
+                        />
+                      )}
+                    </button>
+                    <label className="flex items-center justify-center gap-1 text-[10px] text-zinc-600 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={variant.selected}
+                        onChange={(e) =>
+                          patchVariant(variant.id, {
+                            selected: e.target.checked,
+                          })
+                        }
+                      />
+                      #{idx + 1}
+                    </label>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Fit mode & Ratio controls */}
+          {activeVariant && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-zinc-100">
+              <div className="space-y-1.5">
+                <span className="text-xs font-medium text-zinc-700">
+                  Fit Mode
+                </span>
+                <div className="flex gap-1.5">
+                  {FIT_MODES.map((m) => (
+                    <button
+                      key={m.value}
+                      type="button"
+                      disabled={rerenderingVariantId === activeVariant.id}
+                      onClick={() =>
+                        patchVariant(activeVariant.id, { fitMode: m.value })
+                      }
+                      className={cn(
+                        "flex-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer",
+                        activeVariant.fitMode === m.value
+                          ? "bg-zinc-900 text-white border-zinc-900"
+                          : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50"
+                      )}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-xs font-medium text-zinc-700">
+                  Aspect Ratio
+                </span>
+                <div className="flex gap-1.5">
+                  {allowedRatios.map((ratio) => (
+                    <button
+                      key={ratio}
+                      type="button"
+                      disabled={rerenderingVariantId === activeVariant.id}
+                      onClick={() =>
+                        patchVariant(activeVariant.id, { aspectRatio: ratio })
+                      }
+                      className={cn(
+                        "flex-1 px-2.5 py-1.5 rounded-lg border text-xs font-mono font-medium transition-colors cursor-pointer",
+                        activeVariant.aspectRatio === ratio
+                          ? "bg-zinc-900 text-white border-zinc-900"
+                          : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50"
+                      )}
+                    >
+                      {ratio}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Interactive Focal Point Picker (Image) or Presets (Video) */}
+          {activeVariant &&
+            activeAsset &&
+            activeVariant.fitMode === "smart_crop" &&
+            (isVideoCampaign ? (
+              <div className="space-y-3 pt-3 border-t border-zinc-100">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-zinc-700">
+                    <Crosshair className="w-3.5 h-3.5" />
+                    {t("動画クロップ基準（FFmpeg Smart Crop）", "Video Crop Anchor (FFmpeg Smart Crop)")}
+                  </span>
+                  <span className="font-mono text-zinc-500">
+                    ({Math.round(activeVariant.focalX * 100)}%,{" "}
+                    {Math.round(activeVariant.focalY * 100)}%)
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <span className="text-[11px] text-zinc-500">
+                      {t("横位置 (X)", "Horizontal (X)")}
+                    </span>
+                    <div className="flex gap-1.5">
+                      {[
+                        { label: t("左", "Left"), value: 0.2 },
+                        { label: t("中央", "Center"), value: 0.5 },
+                        { label: t("右", "Right"), value: 0.8 },
+                      ].map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          disabled={rerenderingVariantId === activeVariant.id}
+                          onClick={() =>
+                            patchVariant(activeVariant.id, { focalX: opt.value })
+                          }
+                          className={cn(
+                            "flex-1 py-1.5 rounded-md border text-xs cursor-pointer",
+                            Math.abs(activeVariant.focalX - opt.value) < 0.1
+                              ? "bg-zinc-900 text-white border-zinc-900"
+                              : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50"
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <span className="text-[11px] text-zinc-500">
+                      {t("縦位置 (Y)", "Vertical (Y)")}
+                    </span>
+                    <div className="flex gap-1.5">
+                      {[
+                        { label: t("上", "Top"), value: 0.2 },
+                        { label: t("中央", "Center"), value: 0.5 },
+                        { label: t("下", "Bottom"), value: 0.8 },
+                      ].map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          disabled={rerenderingVariantId === activeVariant.id}
+                          onClick={() =>
+                            patchVariant(activeVariant.id, { focalY: opt.value })
+                          }
+                          className={cn(
+                            "flex-1 py-1.5 rounded-md border text-xs cursor-pointer",
+                            Math.abs(activeVariant.focalY - opt.value) < 0.1
+                              ? "bg-zinc-900 text-white border-zinc-900"
+                              : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50"
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2 pt-3 border-t border-zinc-100">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-zinc-700">
+                    <Crosshair className="w-3.5 h-3.5" />
+                    {t(
+                      "Focal Point Picker（元画像をクリックして中心を変更）",
+                      "Focal Point Picker (click original image to move center)"
+                    )}
+                  </span>
+                  <span className="font-mono text-zinc-500">
+                    ({Math.round(activeVariant.focalX * 100)}%,{" "}
+                    {Math.round(activeVariant.focalY * 100)}%)
+                  </span>
+                </div>
+                <div
+                  onClick={handleFocalClick}
+                  className="relative inline-block w-full max-w-sm rounded-lg border border-zinc-200 overflow-hidden cursor-crosshair select-none"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={activeAsset.url}
+                    alt="Original focal source"
+                    className="w-full h-auto block pointer-events-none"
+                  />
+                  <div
+                    className="absolute w-6 h-6 -ml-3 -mt-3 rounded-full border-2 border-white bg-zinc-900/60 shadow-md flex items-center justify-center pointer-events-none"
+                    style={{
+                      left: `${activeVariant.focalX * 100}%`,
+                      top: `${activeVariant.focalY * 100}%`,
+                    }}
+                  >
+                    <div className="w-1.5 h-1.5 rounded-full bg-white" />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </>
+          )}
+        </section>
+
+        {/* Right: Japanese Copy Editor & Approval */}
+        <section className="rounded-xl border border-zinc-200 bg-white p-6 space-y-5 flex flex-col">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-semibold text-zinc-900">
+                {t("Copy Editor", "Copy Editor")}
+              </h2>
+              <p className="text-xs text-zinc-500">{spec.toneSummaryJp}</p>
+            </div>
+            <label className="inline-flex items-center gap-1.5 text-xs text-zinc-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={currentPost.enabled}
+                onChange={(e) => updateLocalPost({ enabled: e.target.checked })}
+              />
+              {t("配信対象", "Enabled")}
+            </label>
+          </div>
+
+          <textarea
+            rows={10}
+            value={currentPost.editedCaptionJp}
+            onChange={(e) =>
+              updateLocalPost({ editedCaptionJp: e.target.value })
+            }
+            className="w-full rounded-lg border border-zinc-300 px-3 py-2.5 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900"
+          />
+
+          {/* X Weighted Counter */}
+          {activePlatform === "x" && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-zinc-700">
+                  X Weighted Counter
+                </span>
+                <span
+                  className={cn(
+                    "font-mono font-semibold",
+                    xWeight > X_MAX_WEIGHT ? "text-red-600" : "text-zinc-900"
+                  )}
+                >
+                  {xWeight} / {X_MAX_WEIGHT}
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-zinc-100 overflow-hidden">
+                <div
+                  className={cn(
+                    "h-full rounded-full transition-all",
+                    xWeight > X_MAX_WEIGHT ? "bg-red-500" : "bg-zinc-900"
+                  )}
+                  style={{
+                    width: `${Math.min(100, (xWeight / X_MAX_WEIGHT) * 100)}%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* NG Words Alert */}
+          {matchedNgWords.length > 0 && (
+            <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              NGワード検出: {matchedNgWords.join("、")}
+            </div>
+          )}
+
+          {/* Hashtags */}
+          <div className="space-y-2">
+            <span className="text-xs font-medium text-zinc-700">Hashtags</span>
+            <div className="flex flex-wrap gap-1.5">
+              {currentPost.hashtags.map((tag) => (
+                <span
+                  key={tag}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-zinc-100 border border-zinc-200 text-xs text-zinc-800"
+                >
+                  {tag}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateLocalPost({
+                        hashtags: currentPost.hashtags.filter((t) => t !== tag),
+                      })
+                    }
+                    className="text-zinc-400 hover:text-zinc-800 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={newTag}
+                onChange={(e) => setNewTag(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addHashtag();
+                  }
+                }}
+                placeholder={t("#ハッシュタグを追加", "Add #hashtag")}
+                className="flex-1 rounded-lg border border-zinc-300 px-3 py-1.5 text-xs"
+              />
+              <button
+                type="button"
+                onClick={addHashtag}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-zinc-300 text-xs font-medium hover:bg-zinc-50 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {t("追加", "Add")}
+              </button>
+            </div>
+          </div>
+
+          {/* Regenerate */}
+          <div className="pt-3 border-t border-zinc-100 space-y-2">
+            <span className="text-xs font-medium text-zinc-700">
+              {t(
+                "AI Regenerate（このプラットフォームのみ再生成）",
+                "AI Regenerate (this platform only)"
+              )}
+            </span>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={instruction}
+                onChange={(e) => setInstruction(e.target.value)}
+                placeholder={t(
+                  "例: もっと簡潔に、少し親しみやすく",
+                  "e.g. Make it shorter and friendlier"
+                )}
+                className="flex-1 rounded-lg border border-zinc-300 px-3 py-1.5 text-xs"
+              />
+              <button
+                type="button"
+                disabled={regenerating}
+                onClick={handleRegenerate}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-60 cursor-pointer"
+              >
+                <RefreshCw
+                  className={cn("w-3.5 h-3.5", regenerating && "animate-spin")}
+                />
+                {t("再生成", "Regenerate")}
+              </button>
+            </div>
+          </div>
+
+          {/* Published / Failed status banner */}
+          {currentPost.publishStatus === "published" && (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-800 space-y-0.5">
+              <div className="flex items-center gap-1.5 font-semibold">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                {t("公開済み", "Published")}
+              </div>
+              {currentPost.externalPostId && (
+                <div className="font-mono text-[11px] opacity-90 truncate">
+                  ID: {currentPost.externalPostId}
+                </div>
+              )}
+              {currentPost.externalPostUrl &&
+                (currentPost.externalPostUrl.startsWith("/") ? (
+                  <Link
+                    href={currentPost.externalPostUrl}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-900 underline hover:text-emerald-700"
+                  >
+                    {t("Sandbox Feed で確認する →", "View in Sandbox Feed →")}
+                  </Link>
+                ) : (
+                  <a
+                    href={currentPost.externalPostUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-mono text-[11px] underline opacity-90 truncate"
+                  >
+                    {currentPost.externalPostUrl}
+                  </a>
+                ))}
+            </div>
+          )}
+
+          {currentPost.publishStatus === "failed" && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-800 space-y-1">
+              <div className="flex items-center gap-1.5 font-semibold">
+                <AlertTriangle className="w-3.5 h-3.5" />
+                {t("配信エラー", "Publish Error")}
+              </div>
+              <p>
+                {currentPost.errorMessage ??
+                  t("公開処理に失敗しました。", "Failed to publish post.")}
+              </p>
+            </div>
+          )}
+
+          {/* Actions: Save, Approve, Schedule, Publish / Retry */}
+          <div className="pt-4 border-t border-zinc-100 space-y-3 mt-auto">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={savingPost || publishing}
+                onClick={() => savePost()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-800 hover:bg-zinc-50 cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {t("保存", "Save")}
+              </button>
+              <button
+                type="button"
+                disabled={savingPost || publishing}
+                onClick={() =>
+                  savePost({
+                    publishStatus: "approved",
+                    approvedAt: new Date().toISOString(),
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-xs font-medium text-white hover:bg-emerald-700 cursor-pointer"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Approve
+              </button>
+              {currentPost.publishStatus === "failed" ? (
+                <button
+                  type="button"
+                  disabled={publishing || savingPost}
+                  onClick={() =>
+                    handlePublish(false, isRealLiveConnected ? "live" : "dry_run")
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-600 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60 cursor-pointer"
+                >
+                  {publishing ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  )}
+                  Retry Publish
+                </button>
+              ) : isRealLiveConnected ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={publishing || savingPost}
+                    onClick={() => handlePublish(false, "live")}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#1877F2] text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60 cursor-pointer"
+                  >
+                    {publishing ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Send className="w-3.5 h-3.5" />
+                    )}
+                    {`Publish Live → ${activeConn?.accountName ?? spec.label}`}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={publishing || savingPost}
+                    onClick={() => handlePublish(false, "dry_run")}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-60 cursor-pointer"
+                  >
+                    Dry-Run (Sandbox)
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  disabled={publishing || savingPost}
+                  onClick={() => handlePublish(false, "dry_run")}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
+                >
+                  {publishing ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Send className="w-3.5 h-3.5" />
+                  )}
+                  Publish Now (Dry-Run)
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={publishing || savingPost}
+                onClick={() => handlePublish(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-red-200 bg-white text-[11px] font-medium text-red-700 hover:bg-red-50 disabled:opacity-60 cursor-pointer"
+                title="失敗・リトライ動作をテストします"
+              >
+                {t("失敗テスト", "Simulate Error")}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="datetime-local"
+                value={scheduleInput}
+                onChange={(e) => setScheduleInput(e.target.value)}
+                className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs"
+              />
+              <button
+                type="button"
+                disabled={savingPost || publishing}
+                onClick={() =>
+                  savePost({
+                    publishStatus: "scheduled",
+                    approvedAt: currentPost.approvedAt ?? new Date().toISOString(),
+                    scheduledAt: scheduleInput
+                      ? new Date(scheduleInput).toISOString()
+                      : new Date(Date.now() + 3600_000).toISOString(),
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-zinc-900 text-xs font-medium text-white hover:bg-zinc-800 cursor-pointer"
+              >
+                <CalendarClock className="w-3.5 h-3.5" />
+                Schedule (Dry-Run)
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+      </>
+      )}
+    </div>
+  );
+}
