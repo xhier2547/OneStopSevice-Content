@@ -1,8 +1,8 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   PlusSquare,
@@ -13,9 +13,12 @@ import {
   Database,
   HardDrive,
   Languages,
+  LogOut,
+  User,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLanguage } from "@/components/i18n/language-provider";
+import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -113,14 +116,95 @@ function SidebarNav() {
   return <SidebarNavLinks pathname={pathname} />;
 }
 
-export function AppShell({
+function SidebarUserSection({
+  supabaseConfigured,
+}: {
+  supabaseConfigured: boolean;
+}) {
+  const router = useRouter();
+  const { t } = useLanguage();
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!supabaseConfigured) return;
+    let active = true;
+    const supabase = createBrowserSupabaseClient();
+
+    supabase.auth.getUser().then(({ data }) => {
+      if (active) setUserEmail(data.user?.email ?? null);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (active) setUserEmail(session?.user?.email ?? null);
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [supabaseConfigured]);
+
+  async function handleSignOut() {
+    const supabase = createBrowserSupabaseClient();
+    await supabase.auth.signOut();
+    router.push("/login");
+    router.refresh();
+  }
+
+  if (!supabaseConfigured || !userEmail) {
+    return (
+      <Link
+        href="/login"
+        className="block w-full text-center text-[11px] font-medium text-zinc-600 hover:text-zinc-900 border border-zinc-200 bg-white rounded-md py-1.5 transition-colors"
+      >
+        {t("チームログイン / Auth", "Team Login / Auth")}
+      </Link>
+    );
+  }
+
+  const displayName = userEmail.endsWith("@alt-design-office.tech")
+    ? userEmail.replace("@alt-design-office.tech", "")
+    : userEmail;
+
+  return (
+    <div className="pt-2 border-t border-zinc-200/70 space-y-2">
+      <div className="flex items-center gap-2 text-[11px] text-zinc-700 min-w-0">
+        <User className="w-3.5 h-3.5 shrink-0 text-zinc-400" />
+        <span className="truncate font-medium" title={userEmail}>
+          {displayName}
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={handleSignOut}
+        className="w-full inline-flex items-center justify-center gap-1.5 text-[11px] font-medium text-zinc-700 hover:text-red-700 hover:border-red-200 hover:bg-red-50 border border-zinc-200 bg-white rounded-md py-1.5 transition-colors cursor-pointer"
+      >
+        <LogOut className="w-3.5 h-3.5" />
+        {t("ログアウト", "Sign Out")}
+      </button>
+    </div>
+  );
+}
+
+function AppShellInner({
   children,
   publishMode,
   supabaseConfigured,
   r2Configured,
-}: AppShellProps) {
+  isLoginPage,
+}: AppShellProps & { isLoginPage: boolean }) {
   const { locale, setLocale, t } = useLanguage();
   const isDryRun = publishMode !== "live";
+
+  if (isLoginPage) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-zinc-50 px-4 py-10">
+        {children}
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex bg-zinc-50 text-zinc-900">
@@ -255,12 +339,7 @@ export function AppShell({
             </span>
           </div>
 
-          <Link
-            href="/login"
-            className="block w-full text-center text-[11px] font-medium text-zinc-600 hover:text-zinc-900 border border-zinc-200 bg-white rounded-md py-1.5 transition-colors"
-          >
-            {t("チームログイン / Auth", "Team Login / Auth")}
-          </Link>
+          <SidebarUserSection supabaseConfigured={supabaseConfigured} />
         </div>
       </aside>
 
@@ -269,5 +348,20 @@ export function AppShell({
         <div className="max-w-6xl mx-auto px-6 py-8 md:px-10">{children}</div>
       </main>
     </div>
+  );
+}
+
+function AppShellWithPath(props: AppShellProps) {
+  const pathname = usePathname();
+  return <AppShellInner {...props} isLoginPage={pathname === "/login"} />;
+}
+
+export function AppShell(props: AppShellProps) {
+  return (
+    <Suspense
+      fallback={<AppShellInner {...props} isLoginPage={false} />}
+    >
+      <AppShellWithPath {...props} />
+    </Suspense>
   );
 }

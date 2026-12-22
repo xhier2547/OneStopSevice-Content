@@ -4,16 +4,24 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
-  ArrowLeft,
   CheckCircle2,
   AlertTriangle,
   Info,
   Loader2,
   LogIn,
+  ShieldCheck,
 } from "lucide-react";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { useLanguage } from "@/components/i18n/language-provider";
 import { cn } from "@/lib/utils";
+
+const USERNAME_DOMAIN = "alt-design-office.tech";
+
+function normalizeIdentifierToEmail(raw: string): string {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return "";
+  return trimmed.includes("@") ? trimmed : `${trimmed}@${USERNAME_DOMAIN}`;
+}
 
 export function LoginForm({
   supabaseConfigured,
@@ -22,8 +30,10 @@ export function LoginForm({
 }) {
   const router = useRouter();
   const { t } = useLanguage();
+  const signupDisabled = process.env.NEXT_PUBLIC_DISABLE_SIGNUP === "true";
+
   const [mode, setMode] = useState<"signin" | "signup">("signin");
-  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState<{
@@ -35,12 +45,13 @@ export function LoginForm({
     e.preventDefault();
     setNotice(null);
 
-    if (!email.trim() || !password) {
+    const email = normalizeIdentifierToEmail(identifier);
+    if (!email || !password) {
       setNotice({
         type: "error",
         text: t(
-          "メールアドレスとパスワードを入力してください。",
-          "Please enter your email and password."
+          "ユーザー名（またはメール）とパスワードを入力してください。",
+          "Please enter your username (or email) and password."
         ),
       });
       return;
@@ -49,13 +60,18 @@ export function LoginForm({
     setLoading(true);
     try {
       const supabase = createBrowserSupabaseClient();
-      if (mode === "signup") {
-        const { error } = await supabase.auth.signUp({
-          email: email.trim(),
+      if (mode === "signup" && !signupDisabled) {
+        const { data, error } = await supabase.auth.signUp({
+          email,
           password,
         });
         if (error) {
           setNotice({ type: "error", text: error.message });
+          return;
+        }
+        if (data.session) {
+          router.push("/");
+          router.refresh();
           return;
         }
         setNotice({
@@ -67,14 +83,22 @@ export function LoginForm({
         });
       } else {
         const { error } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
+          email,
           password,
         });
         if (error) {
           setNotice({ type: "error", text: error.message });
           return;
         }
-        router.push("/");
+
+        const params = new URLSearchParams(window.location.search);
+        const nextParam = params.get("next");
+        const safeNext =
+          nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//")
+            ? nextParam
+            : "/";
+
+        router.push(safeNext);
         router.refresh();
       }
     } catch (err) {
@@ -91,23 +115,16 @@ export function LoginForm({
   }
 
   return (
-    <div className="max-w-md mx-auto py-8 space-y-6">
-      <div className="space-y-1.5">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-900"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          {t("Dashboard に戻る", "Back to Dashboard")}
-        </Link>
+    <div className="w-full max-w-md space-y-6">
+      <div className="text-center space-y-2">
+        <div className="w-11 h-11 rounded-xl bg-zinc-900 text-white flex items-center justify-center text-sm font-semibold tracking-tight mx-auto shadow-xs">
+          alt
+        </div>
         <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">
           {t("チームログイン", "Team Login")}
         </h1>
-        <p className="text-sm text-zinc-600">
-          {t(
-            "alt-design-office.tech メンバー用の認証画面です（Supabase Auth）。",
-            "Internal team authentication powered by Supabase Auth."
-          )}
+        <p className="text-sm text-zinc-500">
+          alt-design-office.tech · AI Marketing Content Hub
         </p>
       </div>
 
@@ -121,8 +138,8 @@ export function LoginForm({
               </div>
               <p className="text-xs text-amber-800 leading-relaxed">
                 {t(
-                  "`.env` に NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY を追加して再起動すると、このログイン画面とクラウドDBが有効になります。",
-                  "Add NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY to .env and restart to enable team auth and cloud storage."
+                  "`.env` に Supabase のキーを追加して再起動すると、このログイン画面と認証ガードが有効になります。",
+                  "Add Supabase keys to .env and restart to enable login and route protection."
                 )}
               </p>
             </div>
@@ -137,34 +154,42 @@ export function LoginForm({
       ) : (
         <form
           onSubmit={handleSubmit}
-          className="rounded-xl border border-zinc-200 bg-white p-6 space-y-4"
+          className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-xs space-y-4"
         >
-          <div className="inline-flex w-full rounded-lg border border-zinc-200 bg-zinc-50 p-0.5">
-            <button
-              type="button"
-              onClick={() => setMode("signin")}
-              className={cn(
-                "flex-1 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer",
-                mode === "signin"
-                  ? "bg-white text-zinc-900 shadow-xs"
-                  : "text-zinc-500 hover:text-zinc-800"
-              )}
-            >
-              {t("ログイン", "Sign In")}
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode("signup")}
-              className={cn(
-                "flex-1 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer",
-                mode === "signup"
-                  ? "bg-white text-zinc-900 shadow-xs"
-                  : "text-zinc-500 hover:text-zinc-800"
-              )}
-            >
-              {t("新規メンバー登録", "Sign Up")}
-            </button>
-          </div>
+          {!signupDisabled && (
+            <div className="inline-flex w-full rounded-lg border border-zinc-200 bg-zinc-50 p-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("signin");
+                  setNotice(null);
+                }}
+                className={cn(
+                  "flex-1 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer",
+                  mode === "signin"
+                    ? "bg-white text-zinc-900 shadow-xs"
+                    : "text-zinc-500 hover:text-zinc-800"
+                )}
+              >
+                {t("ログイン", "Sign In")}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("signup");
+                  setNotice(null);
+                }}
+                className={cn(
+                  "flex-1 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer",
+                  mode === "signup"
+                    ? "bg-white text-zinc-900 shadow-xs"
+                    : "text-zinc-500 hover:text-zinc-800"
+                )}
+              >
+                {t("新規登録", "Sign Up")}
+              </button>
+            </div>
+          )}
 
           {notice && (
             <div
@@ -186,27 +211,36 @@ export function LoginForm({
 
           <div>
             <label className="block text-xs font-medium text-zinc-700 mb-1.5">
-              Email
+              {t("ユーザー名 / メールアドレス", "Username or Email")}
             </label>
             <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@alt-design-office.tech"
-              className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+              type="text"
+              autoComplete="username"
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
+              placeholder={`admin / name@${USERNAME_DOMAIN}`}
+              className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900"
             />
+            {identifier.trim() && !identifier.includes("@") && (
+              <p className="text-[11px] text-zinc-400 mt-1 font-mono">
+                → {normalizeIdentifierToEmail(identifier)}
+              </p>
+            )}
           </div>
 
           <div>
             <label className="block text-xs font-medium text-zinc-700 mb-1.5">
-              Password
+              {t("パスワード", "Password")}
             </label>
             <input
               type="password"
+              autoComplete={
+                mode === "signup" ? "new-password" : "current-password"
+              }
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
-              className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900"
             />
           </div>
 
@@ -224,6 +258,14 @@ export function LoginForm({
               ? t("ログイン", "Sign In")
               : t("アカウント作成", "Create Account")}
           </button>
+
+          <div className="flex items-center justify-center gap-1.5 text-[11px] text-zinc-400 pt-1">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            {t(
+              "認証済みチームメンバーのみアクセス可能",
+              "Protected by Supabase Auth"
+            )}
+          </div>
         </form>
       )}
     </div>
