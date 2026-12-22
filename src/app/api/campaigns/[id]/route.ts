@@ -1,6 +1,35 @@
 import { NextResponse } from "next/server";
-import { deleteCampaignById, getCampaignById } from "@/lib/campaign-store";
+import { z } from "zod";
+import { OUTPUT_LANGUAGES } from "@/types/domain";
+import { DEFAULT_BRAND_GUIDELINES } from "@/lib/brand-defaults";
+import {
+  deleteCampaignById,
+  getCampaignById,
+  updateCampaignBrief,
+  updatePlatformPost,
+} from "@/lib/campaign-store";
+import { generatePlatformCopies } from "@/lib/ai/gemini";
 import { getMediaUrl } from "@/lib/storage";
+
+const patchBriefSchema = z.object({
+  title: z.string().min(1).optional(),
+  rawBriefJp: z.string().min(1).optional(),
+  campaignGoal: z.string().nullable().optional(),
+  targetUrl: z.string().nullable().optional(),
+  outputLanguage: z.enum(OUTPUT_LANGUAGES).optional(),
+  regenerateAll: z.boolean().optional(),
+});
+
+function hydrateBundle(bundle: NonNullable<Awaited<ReturnType<typeof getCampaignById>>>) {
+  return {
+    ...bundle,
+    mediaAssets: bundle.mediaAssets.map((a) => ({ ...a, url: getMediaUrl(a.r2Key) })),
+    mediaVariants: bundle.mediaVariants.map((v) => ({
+      ...v,
+      url: v.processedR2Key ? getMediaUrl(v.processedR2Key) : null,
+    })),
+  };
+}
 
 export async function GET(
   _request: Request,
@@ -12,15 +41,82 @@ export async function GET(
     return NextResponse.json({ error: "Campaign not found" }, { status: 404 });
   }
 
+  return NextResponse.json({ data: hydrateBundle(bundle) });
+}
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { id } = await context.params;
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  const parsed = patchBriefSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Validation failed", details: parsed.error.flatten() },
+      { status: 400 }
+    );
+  }
+
+  const { regenerateAll, ...briefPatch } = parsed.data;
+  const updated = await updateCampaignBrief(id, briefPatch);
+  if (!updated) {
+    return NextResponse.json({ error: "Campaign not found" }, { status: 404 });
+  }
+
+  if (!regenerateAll) {
+    return NextResponse.json({ data: hydrateBundle(updated) });
+  }
+
+  const enabledPlatforms = updated.platformPosts
+    .filter((p) => p.enabled)
+    .map((p) => p.platform);
+
+  const targets =
+    enabledPlatforms.length > 0
+      ? enabledPlatforms
+      : updated.platformPosts.map((p) => p.platform);
+
+  const copyResult = await generatePlatformCopies({
+    title: updated.campaign.title,
+    rawBriefJp: updated.campaign.rawBriefJp,
+    campaignGoal: updated.campaign.campaignGoal ?? undefined,
+    targetUrl: updated.campaign.targetUrl ?? undefined,
+    enabledPlatforms: targets,
+    guidelines: DEFAULT_BRAND_GUIDELINES,
+    outputLanguage: updated.campaign.outputLanguage ?? "auto",
+    imageDescriptions: updated.mediaAssets
+      .map((a) => a.aiDescriptionJp)
+      .filter((d): d is string => Boolean(d)),
+  });
+
+  for (const platform of targets) {
+    const generated = copyResult.results[platform];
+    if (!generated) continue;
+    await updatePlatformPost(id, platform, {
+      generatedCaptionJp: generated.captionJp,
+      editedCaptionJp: generated.captionJp,
+      hashtags: generated.hashtags,
+      publishStatus: "pending",
+      approvedAt: null,
+    });
+  }
+
+  const refreshed = await getCampaignById(id);
+  if (!refreshed) {
+    return NextResponse.json({ error: "Campaign not found" }, { status: 404 });
+  }
+
   return NextResponse.json({
-    data: {
-      ...bundle,
-      mediaAssets: bundle.mediaAssets.map((a) => ({ ...a, url: getMediaUrl(a.r2Key) })),
-      mediaVariants: bundle.mediaVariants.map((v) => ({
-        ...v,
-        url: v.processedR2Key ? getMediaUrl(v.processedR2Key) : null,
-      })),
-    },
+    data: hydrateBundle(refreshed),
+    aiSource: copyResult.aiSource,
   });
 }
 

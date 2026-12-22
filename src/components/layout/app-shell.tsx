@@ -229,23 +229,38 @@ export function AppShell({
           <div className="flex items-center justify-between text-xs">
             <span className="inline-flex items-center gap-1.5 text-zinc-600">
               <HardDrive className="w-3.5 h-3.5" />
-              Cloudflare R2
+              Storage
             </span>
             <span
               className={cn(
                 "inline-flex items-center gap-1 text-[11px] font-medium",
-                r2Configured ? "text-emerald-700" : "text-zinc-500"
+                r2Configured || supabaseConfigured
+                  ? "text-emerald-700"
+                  : "text-zinc-500"
               )}
             >
               <span
                 className={cn(
                   "w-1.5 h-1.5 rounded-full",
-                  r2Configured ? "bg-emerald-500" : "bg-zinc-400"
+                  r2Configured || supabaseConfigured
+                    ? "bg-emerald-500"
+                    : "bg-zinc-400"
                 )}
               />
-              {r2Configured ? t("準備完了", "Ready") : t("未設定", "Unset")}
+              {r2Configured
+                ? "R2"
+                : supabaseConfigured
+                  ? "Supabase"
+                  : t("ローカル", "Local")}
             </span>
           </div>
+
+          <Link
+            href="/login"
+            className="block w-full text-center text-[11px] font-medium text-zinc-600 hover:text-zinc-900 border border-zinc-200 bg-white rounded-md py-1.5 transition-colors"
+          >
+            {t("チームログイン / Auth", "Team Login / Auth")}
+          </Link>
         </div>
       </aside>
 

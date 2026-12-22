@@ -14,6 +14,50 @@ function buildFullCaption(payload: PublishPayload): string {
   return `${payload.captionJp}\n\n${tags}`;
 }
 
+function isVideoPath(value: string): boolean {
+  return /\.(mp4|webm|mov)(\?.*)?$/i.test(value);
+}
+
+async function waitForIgContainer(
+  containerId: string,
+  accessToken: string,
+  maxAttempts = 5,
+  delayMs = 2000
+): Promise<{ ready: boolean; errorMessage?: string }> {
+  for (let i = 0; i < maxAttempts; i++) {
+    const res = await fetch(
+      `https://graph.facebook.com/v21.0/${encodeURIComponent(containerId)}?fields=status_code,status&access_token=${encodeURIComponent(accessToken)}`
+    );
+    const json = (await res.json().catch(() => ({}))) as {
+      status_code?: string;
+      status?: string;
+      error?: { message?: string };
+    };
+
+    if (!res.ok) {
+      return {
+        ready: false,
+        errorMessage: `IG status check error (${res.status}): ${json.error?.message ?? "Unknown"}`,
+      };
+    }
+
+    const code = json.status_code ?? "FINISHED";
+    if (code === "FINISHED" || code === "PUBLISHED") {
+      return { ready: true };
+    }
+    if (code === "ERROR" || code === "EXPIRED") {
+      return {
+        ready: false,
+        errorMessage: `IG media container ${code}: ${json.status ?? "Processing failed"}`,
+      };
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+  }
+
+  return { ready: true };
+}
+
 export class LinkedInLiveAdapter implements SocialPublisherAdapter {
   async publish(payload: PublishPayload): Promise<PublishResult> {
     if (!payload.accessToken || !payload.accountId) {
@@ -25,27 +69,75 @@ export class LinkedInLiveAdapter implements SocialPublisherAdapter {
       };
     }
 
+    const headers = {
+      Authorization: `Bearer ${payload.accessToken}`,
+      "Content-Type": "application/json",
+      "X-Restli-Protocol-Version": "2.0.0",
+      "LinkedIn-Version": "202405",
+    };
+
     try {
+      let mediaUrn: string | null = null;
+      const firstKey = payload.mediaKeys?.[0];
+
+      if (firstKey && !isVideoPath(firstKey)) {
+        const initRes = await fetch(
+          "https://api.linkedin.com/rest/images?action=initializeUpload",
+          {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              initializeUploadRequest: { owner: payload.accountId },
+            }),
+          }
+        );
+
+        const initJson = (await initRes.json().catch(() => ({}))) as {
+          value?: { uploadUrl?: string; image?: string };
+        };
+
+        if (initRes.ok && initJson.value?.uploadUrl && initJson.value?.image) {
+          const buffer = await readMediaBuffer(firstKey);
+          const putRes = await fetch(initJson.value.uploadUrl, {
+            method: "PUT",
+            headers: {
+              Authorization: `Bearer ${payload.accessToken}`,
+              "Content-Type": "image/jpeg",
+            },
+            body: new Uint8Array(buffer),
+          });
+          if (putRes.ok) {
+            mediaUrn = initJson.value.image;
+          }
+        }
+      }
+
+      const body: Record<string, unknown> = {
+        author: payload.accountId,
+        commentary: buildFullCaption(payload),
+        visibility: "PUBLIC",
+        distribution: {
+          feedDistribution: "MAIN_FEED",
+          targetEntities: [],
+          thirdPartyDistributionChannels: [],
+        },
+        lifecycleState: "PUBLISHED",
+        isReshareDisabledByAuthor: false,
+      };
+
+      if (mediaUrn) {
+        body.content = {
+          media: {
+            title: payload.campaignTitle,
+            id: mediaUrn,
+          },
+        };
+      }
+
       const res = await fetch("https://api.linkedin.com/rest/posts", {
         method: "POST",
-        headers: {
-          Authorization: `Bearer ${payload.accessToken}`,
-          "Content-Type": "application/json",
-          "X-Restli-Protocol-Version": "2.0.0",
-          "LinkedIn-Version": "202405",
-        },
-        body: JSON.stringify({
-          author: payload.accountId,
-          commentary: buildFullCaption(payload),
-          visibility: "PUBLIC",
-          distribution: {
-            feedDistribution: "MAIN_FEED",
-            targetEntities: [],
-            thirdPartyDistributionChannels: [],
-          },
-          lifecycleState: "PUBLISHED",
-          isReshareDisabledByAuthor: false,
-        }),
+        headers,
+        body: JSON.stringify(body),
       });
 
       if (!res.ok) {
@@ -86,15 +178,64 @@ export class XLiveAdapter implements SocialPublisherAdapter {
     }
 
     try {
+      const mediaIds: string[] = [];
+      const imageKeys = (payload.mediaKeys ?? [])
+        .filter((k) => !isVideoPath(k))
+        .slice(0, 4);
+
+      for (const key of imageKeys) {
+        try {
+          const buffer = await readMediaBuffer(key);
+          const form = new FormData();
+          form.append(
+            "media",
+            new Blob([new Uint8Array(buffer)], { type: "image/jpeg" }),
+            "image.jpg"
+          );
+          form.append("media_category", "tweet_image");
+
+          const uploadRes = await fetch("https://api.x.com/2/media/upload", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${payload.accessToken}`,
+            },
+            body: form,
+          });
+
+          if (!uploadRes.ok) {
+            // Gracefully fall back to text-only if token lacks media.write scope
+            console.warn(
+              `[XLiveAdapter] media upload skipped (${uploadRes.status})`
+            );
+            break;
+          }
+
+          const uploadJson = (await uploadRes.json().catch(() => ({}))) as {
+            data?: { id?: string };
+          };
+          if (uploadJson.data?.id) {
+            mediaIds.push(uploadJson.data.id);
+          }
+        } catch (err) {
+          console.warn("[XLiveAdapter] media upload error:", err);
+          break;
+        }
+      }
+
+      const tweetPayload: Record<string, unknown> = {
+        text: payload.captionJp,
+      };
+      if (mediaIds.length > 0) {
+        tweetPayload.media = { media_ids: mediaIds };
+      }
+
       const res = await fetch("https://api.twitter.com/2/tweets", {
         method: "POST",
         headers: {
           Authorization: `Bearer ${payload.accessToken}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          text: payload.captionJp,
-        }),
+        body: JSON.stringify(tweetPayload),
       });
 
       const json = (await res.json().catch(() => ({}))) as {
@@ -141,9 +282,7 @@ export class FacebookLiveAdapter implements SocialPublisherAdapter {
 
     try {
       const firstKey = payload.mediaKeys?.[0];
-      const isImageKey =
-        Boolean(firstKey) &&
-        !/\.(mp4|webm|mov)$/i.test(firstKey ?? "");
+      const isImageKey = Boolean(firstKey) && !isVideoPath(firstKey ?? "");
 
       let res: Response;
       if (firstKey && isImageKey) {
@@ -222,56 +361,135 @@ export class InstagramLiveAdapter implements SocialPublisherAdapter {
       };
     }
 
-    const firstImage = payload.mediaUrls[0];
-    if (!firstImage || !/^https:\/\//i.test(firstImage)) {
+    const httpsUrls = payload.mediaUrls.filter((u) => /^https:\/\//i.test(u));
+    if (httpsUrls.length === 0) {
       return {
         ok: false,
         mode: "live",
         errorMessage:
-          "Instagram Live 投稿には Public HTTPS 画像URL（Cloudflare R2等）が必要です。",
+          "Instagram Live 投稿には Public HTTPS メディアURL（Cloudflare R2等）が必要です。",
       };
     }
 
+    const caption = buildFullCaption(payload);
+    const baseEndpoint = `https://graph.facebook.com/v21.0/${encodeURIComponent(payload.accountId)}`;
+
     try {
-      const containerParams = new URLSearchParams({
-        image_url: firstImage,
-        caption: buildFullCaption(payload),
-        access_token: payload.accessToken,
-      });
+      let creationId: string | undefined;
 
-      const containerRes = await fetch(
-        `https://graph.facebook.com/v21.0/${encodeURIComponent(payload.accountId)}/media`,
-        {
+      if (httpsUrls.length === 1 && isVideoPath(httpsUrls[0])) {
+        // Reels video container
+        const res = await fetch(`${baseEndpoint}/media`, {
           method: "POST",
-          body: containerParams,
+          body: new URLSearchParams({
+            media_type: "REELS",
+            video_url: httpsUrls[0],
+            caption,
+            access_token: payload.accessToken,
+          }),
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          id?: string;
+          error?: { message?: string };
+        };
+        if (!res.ok || !json.id) {
+          return {
+            ok: false,
+            mode: "live",
+            errorMessage: `Instagram Reels container error (${res.status}): ${json.error?.message ?? "Unknown error"}`,
+          };
         }
+        creationId = json.id;
+      } else if (httpsUrls.length > 1) {
+        // Carousel (up to 10 images)
+        const childIds: string[] = [];
+        for (const imgUrl of httpsUrls.slice(0, 10)) {
+          const childRes = await fetch(`${baseEndpoint}/media`, {
+            method: "POST",
+            body: new URLSearchParams({
+              image_url: imgUrl,
+              is_carousel_item: "true",
+              access_token: payload.accessToken,
+            }),
+          });
+          const childJson = (await childRes.json().catch(() => ({}))) as {
+            id?: string;
+            error?: { message?: string };
+          };
+          if (!childRes.ok || !childJson.id) {
+            return {
+              ok: false,
+              mode: "live",
+              errorMessage: `Instagram carousel item error (${childRes.status}): ${childJson.error?.message ?? "Unknown error"}`,
+            };
+          }
+          childIds.push(childJson.id);
+        }
+
+        const parentRes = await fetch(`${baseEndpoint}/media`, {
+          method: "POST",
+          body: new URLSearchParams({
+            media_type: "CAROUSEL",
+            children: childIds.join(","),
+            caption,
+            access_token: payload.accessToken,
+          }),
+        });
+        const parentJson = (await parentRes.json().catch(() => ({}))) as {
+          id?: string;
+          error?: { message?: string };
+        };
+        if (!parentRes.ok || !parentJson.id) {
+          return {
+            ok: false,
+            mode: "live",
+            errorMessage: `Instagram carousel container error (${parentRes.status}): ${parentJson.error?.message ?? "Unknown error"}`,
+          };
+        }
+        creationId = parentJson.id;
+      } else {
+        // Single image container
+        const res = await fetch(`${baseEndpoint}/media`, {
+          method: "POST",
+          body: new URLSearchParams({
+            image_url: httpsUrls[0],
+            caption,
+            access_token: payload.accessToken,
+          }),
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          id?: string;
+          error?: { message?: string };
+        };
+        if (!res.ok || !json.id) {
+          return {
+            ok: false,
+            mode: "live",
+            errorMessage: `Instagram container error (${res.status}): ${json.error?.message ?? "Unknown error"}`,
+          };
+        }
+        creationId = json.id;
+      }
+
+      const statusCheck = await waitForIgContainer(
+        creationId,
+        payload.accessToken
       );
-
-      const containerJson = (await containerRes.json().catch(() => ({}))) as {
-        id?: string;
-        error?: { message?: string };
-      };
-
-      if (!containerRes.ok || !containerJson.id) {
+      if (!statusCheck.ready) {
         return {
           ok: false,
           mode: "live",
-          errorMessage: `Instagram container error (${containerRes.status}): ${containerJson.error?.message ?? "Unknown error"}`,
+          errorMessage: statusCheck.errorMessage ?? "Instagram container failed",
         };
       }
 
-      const publishParams = new URLSearchParams({
-        creation_id: containerJson.id,
-        access_token: payload.accessToken,
+      const publishRes = await fetch(`${baseEndpoint}/media_publish`, {
+        method: "POST",
+        body: new URLSearchParams({
+          creation_id: creationId,
+          access_token: payload.accessToken,
+        }),
       });
-
-      const publishRes = await fetch(
-        `https://graph.facebook.com/v21.0/${encodeURIComponent(payload.accountId)}/media_publish`,
-        {
-          method: "POST",
-          body: publishParams,
-        }
-      );
 
       const publishJson = (await publishRes.json().catch(() => ({}))) as {
         id?: string;

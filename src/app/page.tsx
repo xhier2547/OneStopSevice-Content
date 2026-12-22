@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 import { PLATFORMS, PLATFORM_SPECS } from "@/types/domain";
 import { isSupabaseServerConfigured } from "@/lib/supabase/server";
+import { isSupabaseAdminConfigured } from "@/lib/supabase/admin";
+import { getStorageProvider } from "@/lib/storage";
 import { isR2Configured } from "@/lib/r2";
 import { getActiveAiProvider } from "@/lib/ai/gemini";
 import { listCampaigns } from "@/lib/campaign-store";
@@ -26,7 +28,9 @@ import type { CalendarCampaignItem } from "@/components/dashboard/content-calend
 import { BilingualText } from "@/components/i18n/language-provider";
 
 async function DashboardContent() {
-  const supabaseReady = isSupabaseServerConfigured();
+  const supabaseReady =
+    isSupabaseServerConfigured() && isSupabaseAdminConfigured();
+  const storageProvider = getStorageProvider();
   const r2Ready = isR2Configured();
   const aiProvider = getActiveAiProvider();
   const publishMode = process.env.APP_PUBLISH_MODE ?? "dry_run";
@@ -78,16 +82,18 @@ async function DashboardContent() {
     {
       label: "Supabase (PostgreSQL + Auth)",
       detail: supabaseReady
-        ? "Connected"
-        : "Optional now — using local JSON store (.local-data/campaigns.json)",
+        ? "Connected to Supabase PostgreSQL"
+        : "Optional now — Free tier (no credit card). Run 0001_initial_schema.sql",
       done: supabaseReady,
     },
     {
-      label: "Cloudflare R2 Storage",
+      label: "Media Storage (R2 / Supabase Storage)",
       detail: r2Ready
-        ? "Connected"
-        : "Optional now — saving media to public/uploads/",
-      done: r2Ready,
+        ? "Cloudflare R2 connected"
+        : storageProvider === "supabase"
+          ? "Supabase Storage (Free 1GB, Public HTTPS ready for IG Live!)"
+          : "Local uploads (public/uploads/) — Supabase Storage unlocks IG Live for free",
+      done: storageProvider !== "local",
     },
     {
       label: "AI Copywriting & Vision Engine",

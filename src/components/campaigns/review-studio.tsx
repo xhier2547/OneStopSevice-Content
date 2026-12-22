@@ -18,15 +18,19 @@ import {
   Eye,
   Send,
   RotateCcw,
+  FileText,
+  Sparkles,
 } from "lucide-react";
 import { SocialFeedMockup } from "@/components/campaigns/social-feed-mockup";
 import {
+  OUTPUT_LANGUAGES,
   PLATFORMS,
   PLATFORM_SPECS,
   type Campaign,
   type CampaignStatus,
   type FitMode,
   type MediaAsset,
+  type OutputLanguage,
   type Platform,
   type PlatformMediaVariant,
   type PlatformPost,
@@ -75,10 +79,26 @@ export function ReviewStudio({
   const [variants, setVariants] = useState<MediaVariantWithUrl[]>(
     initialData.mediaVariants
   );
+  const [campaignTitle, setCampaignTitle] = useState(initialData.campaign.title);
+  const [briefTitle, setBriefTitle] = useState(initialData.campaign.title);
+  const [briefRaw, setBriefRaw] = useState(initialData.campaign.rawBriefJp);
+  const [briefGoal, setBriefGoal] = useState(
+    initialData.campaign.campaignGoal ?? ""
+  );
+  const [briefUrl, setBriefUrl] = useState(
+    initialData.campaign.targetUrl ?? ""
+  );
+  const [briefLang, setBriefLang] = useState<OutputLanguage>(
+    initialData.campaign.outputLanguage ?? "auto"
+  );
+  const [savingBrief, setSavingBrief] = useState(false);
+
   const [activePlatform, setActivePlatform] = useState<Platform>(
     initialPlatform ?? "linkedin"
   );
-  const [viewMode, setViewMode] = useState<"edit" | "side_by_side">("edit");
+  const [viewMode, setViewMode] = useState<"brief" | "edit" | "side_by_side">(
+    "edit"
+  );
   const [leftTab, setLeftTab] = useState<"media" | "preview">("media");
   const [activeVariantIdx, setActiveVariantIdx] = useState(0);
 
@@ -145,6 +165,77 @@ export function ReviewStudio({
     setPosts((prev) =>
       prev.map((p) => (p.platform === activePlatform ? { ...p, ...patch } : p))
     );
+  }
+
+  async function handleSaveBrief(regenerateAll: boolean) {
+    if (!briefTitle.trim() || !briefRaw.trim()) {
+      setNotice({
+        type: "error",
+        text: t(
+          "タイトルとブリーフを入力してください。",
+          "Please enter a title and content brief."
+        ),
+      });
+      return;
+    }
+
+    setSavingBrief(true);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/campaigns/${initialData.campaign.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: briefTitle.trim(),
+          rawBriefJp: briefRaw.trim(),
+          campaignGoal: briefGoal.trim() || null,
+          targetUrl: briefUrl.trim() || null,
+          outputLanguage: briefLang,
+          regenerateAll,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setNotice({
+          type: "error",
+          text: json.error ?? t("保存に失敗しました。", "Failed to save brief."),
+        });
+        return;
+      }
+
+      setCampaignTitle(json.data.campaign.title);
+      setPosts(json.data.platformPosts);
+      setCampaignStatus(json.data.campaign.status);
+
+      if (regenerateAll) {
+        const sourceLabel =
+          json.aiSource === "claude"
+            ? "Claude"
+            : json.aiSource === "gemini"
+              ? "Gemini"
+              : "Fallback";
+        setNotice({
+          type: "success",
+          text: t(
+            `ブリーフを保存し、全4プラットフォームを再生成しました（${sourceLabel}）。`,
+            `Brief saved & all 4 platforms regenerated (${sourceLabel}).`
+          ),
+        });
+        setViewMode("side_by_side");
+      } else {
+        setNotice({
+          type: "success",
+          text: t("ブリーフを保存しました。", "Brief saved."),
+        });
+      }
+    } catch {
+      setNotice({
+        type: "error",
+        text: t("通信エラーが発生しました。", "Network error occurred."),
+      });
+    } finally {
+      setSavingBrief(false);
+    }
   }
 
   async function savePost(extraPatch?: Partial<PlatformPost>) {
@@ -376,7 +467,7 @@ export function ReviewStudio({
           </Link>
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">
-              {initialData.campaign.title}
+              {campaignTitle}
             </h1>
             <span className="text-[11px] font-medium uppercase tracking-wide px-2.5 py-0.5 rounded-full bg-zinc-100 border border-zinc-200 text-zinc-700">
               {campaignStatus.replace("_", " ")}
@@ -417,9 +508,22 @@ export function ReviewStudio({
           <div className="inline-flex rounded-lg border border-zinc-200 bg-white p-0.5">
             <button
               type="button"
+              onClick={() => setViewMode("brief")}
+              className={cn(
+                "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer",
+                viewMode === "brief"
+                  ? "bg-zinc-900 text-white"
+                  : "text-zinc-600 hover:text-zinc-900"
+              )}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              {t("ブリーフ・素材", "Brief & Source")}
+            </button>
+            <button
+              type="button"
               onClick={() => setViewMode("edit")}
               className={cn(
-                "inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer",
+                "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer",
                 viewMode === "edit"
                   ? "bg-zinc-900 text-white"
                   : "text-zinc-600 hover:text-zinc-900"
@@ -432,7 +536,7 @@ export function ReviewStudio({
               type="button"
               onClick={() => setViewMode("side_by_side")}
               className={cn(
-                "inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer",
+                "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer",
                 viewMode === "side_by_side"
                   ? "bg-zinc-900 text-white"
                   : "text-zinc-600 hover:text-zinc-900"
@@ -445,7 +549,174 @@ export function ReviewStudio({
         </div>
       </header>
 
-      {viewMode === "side_by_side" ? (
+      {viewMode === "brief" ? (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <section className="lg:col-span-2 rounded-xl border border-zinc-200 bg-white p-6 space-y-4">
+            <h2 className="text-base font-semibold text-zinc-900">
+              {t("元のブリーフを編集", "Edit Saved Brief & Settings")}
+            </h2>
+
+            {notice && (
+              <div
+                className={cn(
+                  "flex items-center gap-2 rounded-xl border px-4 py-3 text-sm",
+                  notice.type === "success"
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                    : "border-red-200 bg-red-50 text-red-800"
+                )}
+              >
+                {notice.type === "success" ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                )}
+                <span>{notice.text}</span>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                {t("キャンペーンタイトル", "Campaign Title")}
+              </label>
+              <input
+                type="text"
+                value={briefTitle}
+                onChange={(e) => setBriefTitle(e.target.value)}
+                className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                {t("元ブリーフ・伝えたい内容", "Raw Brief / Key Message")}
+              </label>
+              <textarea
+                rows={7}
+                value={briefRaw}
+                onChange={(e) => setBriefRaw(e.target.value)}
+                className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm leading-relaxed"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                  {t("目的 / ゴール", "Goal / Objective")}
+                </label>
+                <input
+                  type="text"
+                  value={briefGoal}
+                  onChange={(e) => setBriefGoal(e.target.value)}
+                  className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                  {t("リンク先URL", "Target URL")}
+                </label>
+                <input
+                  type="url"
+                  value={briefUrl}
+                  onChange={(e) => setBriefUrl(e.target.value)}
+                  className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm font-mono"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                {t("生成する投稿の言語（Output Language）", "Output Post Language")}
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {OUTPUT_LANGUAGES.map((lang) => (
+                  <button
+                    key={lang}
+                    type="button"
+                    onClick={() => setBriefLang(lang)}
+                    className={cn(
+                      "px-3 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer",
+                      briefLang === lang
+                        ? "border-zinc-900 bg-zinc-900 text-white"
+                        : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
+                    )}
+                  >
+                    {lang === "auto"
+                      ? t("Auto（自動判定）", "Auto-detect")
+                      : lang === "ja"
+                        ? "日本語"
+                        : lang === "th"
+                          ? "ภาษาไทย"
+                          : "English"}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2.5 pt-2 border-t border-zinc-100">
+              <button
+                type="button"
+                disabled={savingBrief}
+                onClick={() => handleSaveBrief(false)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-60 cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {t("ブリーフのみ保存", "Save Brief")}
+              </button>
+              <button
+                type="button"
+                disabled={savingBrief}
+                onClick={() => handleSaveBrief(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-zinc-900 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60 cursor-pointer"
+              >
+                {savingBrief ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" />
+                )}
+                {t(
+                  "保存して4SNSすべて再生成",
+                  "Save & Regenerate All 4 Platforms"
+                )}
+              </button>
+            </div>
+          </section>
+
+          <section className="rounded-xl border border-zinc-200 bg-white p-6 space-y-3 h-fit">
+            <h2 className="text-base font-semibold text-zinc-900">
+              {t("アップロード済み元素材", "Uploaded Source Media")}
+            </h2>
+            <div className="grid grid-cols-2 gap-2.5">
+              {initialData.mediaAssets.map((asset, idx) => (
+                <div
+                  key={asset.id}
+                  className="rounded-lg border border-zinc-200 overflow-hidden bg-zinc-100 relative"
+                >
+                  {asset.mediaType === "video" ||
+                  asset.mimeType.startsWith("video/") ? (
+                    <video
+                      src={asset.url}
+                      controls
+                      muted
+                      playsInline
+                      className="w-full h-32 object-cover bg-black"
+                    />
+                  ) : (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={asset.url}
+                      alt={`Source ${idx + 1}`}
+                      className="w-full h-32 object-cover"
+                    />
+                  )}
+                  <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-zinc-900/75 text-white text-[10px] font-mono">
+                    #{idx + 1}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      ) : viewMode === "side_by_side" ? (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
           {PLATFORMS.map((platform) => {
             const p = posts.find((x) => x.platform === platform)!;

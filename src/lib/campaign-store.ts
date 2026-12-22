@@ -1,13 +1,21 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
   Campaign,
   CampaignStatus,
+  FitMode,
   MediaAsset,
+  OutputLanguage,
   Platform,
   PlatformMediaVariant,
   PlatformPost,
+  PublishStatus,
 } from "@/types/domain";
+import {
+  createAdminSupabaseClient,
+  isSupabaseAdminConfigured,
+} from "@/lib/supabase/admin";
 
 export interface CampaignBundle {
   campaign: Campaign;
@@ -57,7 +65,183 @@ export function recomputeCampaignStatus(posts: PlatformPost[]): CampaignStatus {
   return "in_review";
 }
 
+// ---------- Supabase row mappers ----------
+
+interface CampaignRow {
+  id: string;
+  title: string;
+  raw_brief_jp: string;
+  campaign_goal: string | null;
+  target_url: string | null;
+  post_type: Campaign["postType"];
+  output_language?: OutputLanguage | null;
+  status: CampaignStatus;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface MediaAssetRow {
+  id: string;
+  campaign_id: string;
+  r2_key: string;
+  mime_type: string;
+  media_type?: "image" | "video" | null;
+  width: number;
+  height: number;
+  sort_order: number;
+  ai_focal_x: number;
+  ai_focal_y: number;
+  ai_description_jp: string | null;
+  created_at: string;
+}
+
+interface PlatformPostRow {
+  id: string;
+  campaign_id: string;
+  platform: Platform;
+  enabled: boolean;
+  generated_caption_jp: string;
+  edited_caption_jp: string;
+  hashtags: string[] | null;
+  scheduled_at: string | null;
+  approved_at: string | null;
+  publish_status: PublishStatus;
+  external_post_id: string | null;
+  external_post_url: string | null;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface VariantRow {
+  id: string;
+  platform_post_id: string;
+  media_asset_id: string;
+  selected: boolean;
+  fit_mode: FitMode;
+  focal_x: number;
+  focal_y: number;
+  aspect_ratio: string;
+  processed_r2_key: string | null;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+const mapCampaign = (r: CampaignRow): Campaign => ({
+  id: r.id,
+  title: r.title,
+  rawBriefJp: r.raw_brief_jp,
+  campaignGoal: r.campaign_goal,
+  targetUrl: r.target_url,
+  postType: r.post_type,
+  outputLanguage: r.output_language ?? "auto",
+  status: r.status,
+  createdBy: r.created_by,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
+
+const mapAsset = (r: MediaAssetRow): MediaAsset => ({
+  id: r.id,
+  campaignId: r.campaign_id,
+  r2Key: r.r2_key,
+  mimeType: r.mime_type,
+  mediaType: r.media_type ?? (r.mime_type.startsWith("video/") ? "video" : "image"),
+  width: r.width,
+  height: r.height,
+  sortOrder: r.sort_order,
+  aiFocalX: r.ai_focal_x,
+  aiFocalY: r.ai_focal_y,
+  aiDescriptionJp: r.ai_description_jp,
+  createdAt: r.created_at,
+});
+
+const mapPost = (r: PlatformPostRow): PlatformPost => ({
+  id: r.id,
+  campaignId: r.campaign_id,
+  platform: r.platform,
+  enabled: r.enabled,
+  generatedCaptionJp: r.generated_caption_jp,
+  editedCaptionJp: r.edited_caption_jp,
+  hashtags: r.hashtags ?? [],
+  scheduledAt: r.scheduled_at,
+  approvedAt: r.approved_at,
+  publishStatus: r.publish_status,
+  externalPostId: r.external_post_id,
+  externalPostUrl: r.external_post_url,
+  errorMessage: r.error_message,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
+
+const mapVariant = (r: VariantRow): PlatformMediaVariant => ({
+  id: r.id,
+  platformPostId: r.platform_post_id,
+  mediaAssetId: r.media_asset_id,
+  selected: r.selected,
+  fitMode: r.fit_mode,
+  focalX: r.focal_x,
+  focalY: r.focal_y,
+  aspectRatio: r.aspect_ratio,
+  processedR2Key: r.processed_r2_key,
+  sortOrder: r.sort_order,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
+
+// ---------- Public Repository API ----------
+
 export async function listCampaigns(): Promise<CampaignBundle[]> {
+  if (isSupabaseAdminConfigured()) {
+    const sb = createAdminSupabaseClient();
+    const { data: campaigns, error } = await sb
+      .from("campaigns")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (error) throw new Error(`Supabase listCampaigns: ${error.message}`);
+    if (!campaigns || campaigns.length === 0) return [];
+
+    const ids = campaigns.map((c) => c.id as string);
+    const [{ data: assets }, { data: posts }] = await Promise.all([
+      sb
+        .from("media_assets")
+        .select("*")
+        .in("campaign_id", ids)
+        .order("sort_order", { ascending: true }),
+      sb.from("platform_posts").select("*").in("campaign_id", ids),
+    ]);
+
+    const postIds = (posts ?? []).map((p) => p.id as string);
+    const { data: variants } =
+      postIds.length > 0
+        ? await sb
+            .from("platform_media_variants")
+            .select("*")
+            .in("platform_post_id", postIds)
+            .order("sort_order", { ascending: true })
+        : { data: [] };
+
+    return (campaigns as CampaignRow[]).map((c) => {
+      const cPosts = ((posts ?? []) as PlatformPostRow[]).filter(
+        (p) => p.campaign_id === c.id
+      );
+      const cPostIdSet = new Set(cPosts.map((p) => p.id));
+      return {
+        campaign: mapCampaign(c),
+        mediaAssets: ((assets ?? []) as MediaAssetRow[])
+          .filter((a) => a.campaign_id === c.id)
+          .map(mapAsset),
+        platformPosts: cPosts.map(mapPost),
+        mediaVariants: ((variants ?? []) as VariantRow[])
+          .filter((v) => cPostIdSet.has(v.platform_post_id))
+          .map(mapVariant),
+      };
+    });
+  }
+
   const bundles = await readAllBundles();
   return bundles.sort(
     (a, b) =>
@@ -69,6 +253,43 @@ export async function listCampaigns(): Promise<CampaignBundle[]> {
 export async function getCampaignById(
   id: string
 ): Promise<CampaignBundle | null> {
+  if (isSupabaseAdminConfigured()) {
+    const sb = createAdminSupabaseClient();
+    const { data: campaign, error } = await sb
+      .from("campaigns")
+      .select("*")
+      .eq("id", id)
+      .maybeSingle();
+
+    if (error || !campaign) return null;
+
+    const [{ data: assets }, { data: posts }] = await Promise.all([
+      sb
+        .from("media_assets")
+        .select("*")
+        .eq("campaign_id", id)
+        .order("sort_order", { ascending: true }),
+      sb.from("platform_posts").select("*").eq("campaign_id", id),
+    ]);
+
+    const postIds = (posts ?? []).map((p) => p.id as string);
+    const { data: variants } =
+      postIds.length > 0
+        ? await sb
+            .from("platform_media_variants")
+            .select("*")
+            .in("platform_post_id", postIds)
+            .order("sort_order", { ascending: true })
+        : { data: [] };
+
+    return {
+      campaign: mapCampaign(campaign as CampaignRow),
+      mediaAssets: ((assets ?? []) as MediaAssetRow[]).map(mapAsset),
+      platformPosts: ((posts ?? []) as PlatformPostRow[]).map(mapPost),
+      mediaVariants: ((variants ?? []) as VariantRow[]).map(mapVariant),
+    };
+  }
+
   const bundles = await readAllBundles();
   return bundles.find((b) => b.campaign.id === id) ?? null;
 }
@@ -76,6 +297,84 @@ export async function getCampaignById(
 export async function saveCampaignBundle(
   bundle: CampaignBundle
 ): Promise<CampaignBundle> {
+  if (isSupabaseAdminConfigured()) {
+    const sb = createAdminSupabaseClient();
+    const c = bundle.campaign;
+    const { error: cErr } = await sb.from("campaigns").upsert({
+      id: c.id,
+      title: c.title,
+      raw_brief_jp: c.rawBriefJp,
+      campaign_goal: c.campaignGoal ?? null,
+      target_url: c.targetUrl ?? null,
+      post_type: c.postType,
+      output_language: c.outputLanguage ?? "auto",
+      status: c.status,
+      created_by: c.createdBy ?? null,
+    });
+    if (cErr) throw new Error(`Supabase saveCampaign: ${cErr.message}`);
+
+    if (bundle.mediaAssets.length > 0) {
+      const { error: aErr } = await sb.from("media_assets").upsert(
+        bundle.mediaAssets.map((a) => ({
+          id: a.id,
+          campaign_id: a.campaignId,
+          r2_key: a.r2Key,
+          mime_type: a.mimeType,
+          media_type:
+            a.mediaType ?? (a.mimeType.startsWith("video/") ? "video" : "image"),
+          width: a.width,
+          height: a.height,
+          sort_order: a.sortOrder,
+          ai_focal_x: a.aiFocalX,
+          ai_focal_y: a.aiFocalY,
+          ai_description_jp: a.aiDescriptionJp ?? null,
+        }))
+      );
+      if (aErr) throw new Error(`Supabase saveAssets: ${aErr.message}`);
+    }
+
+    if (bundle.platformPosts.length > 0) {
+      const { error: pErr } = await sb.from("platform_posts").upsert(
+        bundle.platformPosts.map((p) => ({
+          id: p.id,
+          campaign_id: p.campaignId,
+          platform: p.platform,
+          enabled: p.enabled,
+          generated_caption_jp: p.generatedCaptionJp,
+          edited_caption_jp: p.editedCaptionJp,
+          hashtags: p.hashtags,
+          scheduled_at: p.scheduledAt ?? null,
+          approved_at: p.approvedAt ?? null,
+          publish_status: p.publishStatus,
+          external_post_id: p.externalPostId ?? null,
+          external_post_url: p.externalPostUrl ?? null,
+          error_message: p.errorMessage ?? null,
+        }))
+      );
+      if (pErr) throw new Error(`Supabase savePosts: ${pErr.message}`);
+    }
+
+    if (bundle.mediaVariants.length > 0) {
+      const { error: vErr } = await sb.from("platform_media_variants").upsert(
+        bundle.mediaVariants.map((v) => ({
+          id: v.id,
+          platform_post_id: v.platformPostId,
+          media_asset_id: v.mediaAssetId,
+          selected: v.selected,
+          fit_mode: v.fitMode,
+          focal_x: v.focalX,
+          focal_y: v.focalY,
+          aspect_ratio: v.aspectRatio,
+          processed_r2_key: v.processedR2Key ?? null,
+          sort_order: v.sortOrder,
+        }))
+      );
+      if (vErr) throw new Error(`Supabase saveVariants: ${vErr.message}`);
+    }
+
+    return bundle;
+  }
+
   const bundles = await readAllBundles();
   const idx = bundles.findIndex((b) => b.campaign.id === bundle.campaign.id);
   if (idx >= 0) {
@@ -92,6 +391,55 @@ export async function updatePlatformPost(
   platform: Platform,
   patch: Partial<PlatformPost>
 ): Promise<{ post: PlatformPost; campaignStatus: CampaignStatus } | null> {
+  if (isSupabaseAdminConfigured()) {
+    const sb = createAdminSupabaseClient();
+    const updateRow: Record<string, unknown> = {};
+    if (patch.enabled !== undefined) updateRow.enabled = patch.enabled;
+    if (patch.generatedCaptionJp !== undefined) {
+      updateRow.generated_caption_jp = patch.generatedCaptionJp;
+    }
+    if (patch.editedCaptionJp !== undefined) {
+      updateRow.edited_caption_jp = patch.editedCaptionJp;
+    }
+    if (patch.hashtags !== undefined) updateRow.hashtags = patch.hashtags;
+    if (patch.scheduledAt !== undefined) updateRow.scheduled_at = patch.scheduledAt;
+    if (patch.approvedAt !== undefined) updateRow.approved_at = patch.approvedAt;
+    if (patch.publishStatus !== undefined) {
+      updateRow.publish_status = patch.publishStatus;
+    }
+    if (patch.externalPostId !== undefined) {
+      updateRow.external_post_id = patch.externalPostId;
+    }
+    if (patch.externalPostUrl !== undefined) {
+      updateRow.external_post_url = patch.externalPostUrl;
+    }
+    if (patch.errorMessage !== undefined) updateRow.error_message = patch.errorMessage;
+
+    const { data: updatedRow, error } = await sb
+      .from("platform_posts")
+      .update(updateRow)
+      .eq("campaign_id", campaignId)
+      .eq("platform", platform)
+      .select("*")
+      .single();
+
+    if (error || !updatedRow) return null;
+
+    const { data: allPosts } = await sb
+      .from("platform_posts")
+      .select("*")
+      .eq("campaign_id", campaignId);
+
+    const mappedPosts = ((allPosts ?? []) as PlatformPostRow[]).map(mapPost);
+    const campaignStatus = recomputeCampaignStatus(mappedPosts);
+    await sb
+      .from("campaigns")
+      .update({ status: campaignStatus })
+      .eq("id", campaignId);
+
+    return { post: mapPost(updatedRow as PlatformPostRow), campaignStatus };
+  }
+
   const bundles = await readAllBundles();
   const bundleIdx = bundles.findIndex((b) => b.campaign.id === campaignId);
   if (bundleIdx < 0) return null;
@@ -125,6 +473,29 @@ export async function updateMediaVariant(
   variantId: string,
   patch: Partial<PlatformMediaVariant>
 ): Promise<PlatformMediaVariant | null> {
+  if (isSupabaseAdminConfigured()) {
+    const sb = createAdminSupabaseClient();
+    const updateRow: Record<string, unknown> = {};
+    if (patch.selected !== undefined) updateRow.selected = patch.selected;
+    if (patch.fitMode !== undefined) updateRow.fit_mode = patch.fitMode;
+    if (patch.focalX !== undefined) updateRow.focal_x = patch.focalX;
+    if (patch.focalY !== undefined) updateRow.focal_y = patch.focalY;
+    if (patch.aspectRatio !== undefined) updateRow.aspect_ratio = patch.aspectRatio;
+    if (patch.processedR2Key !== undefined) {
+      updateRow.processed_r2_key = patch.processedR2Key;
+    }
+
+    const { data, error } = await sb
+      .from("platform_media_variants")
+      .update(updateRow)
+      .eq("id", variantId)
+      .select("*")
+      .single();
+
+    if (error || !data) return null;
+    return mapVariant(data as VariantRow);
+  }
+
   const bundles = await readAllBundles();
   const bundleIdx = bundles.findIndex((b) => b.campaign.id === campaignId);
   if (bundleIdx < 0) return null;
@@ -152,9 +523,147 @@ export async function updateMediaVariant(
 }
 
 export async function deleteCampaignById(id: string): Promise<boolean> {
+  if (isSupabaseAdminConfigured()) {
+    const sb = createAdminSupabaseClient();
+    const { error } = await sb.from("campaigns").delete().eq("id", id);
+    return !error;
+  }
+
   const bundles = await readAllBundles();
   const next = bundles.filter((b) => b.campaign.id !== id);
   if (next.length === bundles.length) return false;
   await writeAllBundles(next);
   return true;
+}
+
+export async function updateCampaignBrief(
+  id: string,
+  patch: {
+    title?: string;
+    rawBriefJp?: string;
+    campaignGoal?: string | null;
+    targetUrl?: string | null;
+    outputLanguage?: OutputLanguage;
+  }
+): Promise<CampaignBundle | null> {
+  if (isSupabaseAdminConfigured()) {
+    const sb = createAdminSupabaseClient();
+    const updateRow: Record<string, unknown> = {};
+    if (patch.title !== undefined) updateRow.title = patch.title;
+    if (patch.rawBriefJp !== undefined) updateRow.raw_brief_jp = patch.rawBriefJp;
+    if (patch.campaignGoal !== undefined) {
+      updateRow.campaign_goal = patch.campaignGoal;
+    }
+    if (patch.targetUrl !== undefined) updateRow.target_url = patch.targetUrl;
+    if (patch.outputLanguage !== undefined) {
+      updateRow.output_language = patch.outputLanguage;
+    }
+
+    const { error } = await sb.from("campaigns").update(updateRow).eq("id", id);
+    if (error) return null;
+    return getCampaignById(id);
+  }
+
+  const bundles = await readAllBundles();
+  const idx = bundles.findIndex((b) => b.campaign.id === id);
+  if (idx < 0) return null;
+
+  const now = new Date().toISOString();
+  const existing = bundles[idx];
+  const updated: CampaignBundle = {
+    ...existing,
+    campaign: {
+      ...existing.campaign,
+      title: patch.title !== undefined ? patch.title : existing.campaign.title,
+      rawBriefJp:
+        patch.rawBriefJp !== undefined
+          ? patch.rawBriefJp
+          : existing.campaign.rawBriefJp,
+      campaignGoal:
+        patch.campaignGoal !== undefined
+          ? patch.campaignGoal
+          : existing.campaign.campaignGoal,
+      targetUrl:
+        patch.targetUrl !== undefined
+          ? patch.targetUrl
+          : existing.campaign.targetUrl,
+      outputLanguage:
+        patch.outputLanguage !== undefined
+          ? patch.outputLanguage
+          : existing.campaign.outputLanguage,
+      updatedAt: now,
+    },
+  };
+
+  bundles[idx] = updated;
+  await writeAllBundles(bundles);
+  return updated;
+}
+
+export async function duplicateCampaignById(
+  id: string
+): Promise<CampaignBundle | null> {
+  const source = await getCampaignById(id);
+  if (!source) return null;
+
+  const now = new Date().toISOString();
+  const newCampaignId = randomUUID();
+
+  const assetIdMap = new Map<string, string>();
+  const newAssets: MediaAsset[] = source.mediaAssets.map((asset) => {
+    const newId = randomUUID();
+    assetIdMap.set(asset.id, newId);
+    return {
+      ...asset,
+      id: newId,
+      campaignId: newCampaignId,
+      createdAt: now,
+    };
+  });
+
+  const postIdMap = new Map<string, string>();
+  const newPosts: PlatformPost[] = source.platformPosts.map((post) => {
+    const newId = randomUUID();
+    postIdMap.set(post.id, newId);
+    return {
+      ...post,
+      id: newId,
+      campaignId: newCampaignId,
+      publishStatus: "pending",
+      scheduledAt: null,
+      approvedAt: null,
+      externalPostId: null,
+      externalPostUrl: null,
+      errorMessage: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+  });
+
+  const newVariants: PlatformMediaVariant[] = source.mediaVariants.map(
+    (variant) => ({
+      ...variant,
+      id: randomUUID(),
+      platformPostId: postIdMap.get(variant.platformPostId) ?? variant.platformPostId,
+      mediaAssetId: assetIdMap.get(variant.mediaAssetId) ?? variant.mediaAssetId,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  const cloned: CampaignBundle = {
+    campaign: {
+      ...source.campaign,
+      id: newCampaignId,
+      title: `${source.campaign.title} (Copy)`,
+      status: "in_review",
+      createdAt: now,
+      updatedAt: now,
+    },
+    mediaAssets: newAssets,
+    platformPosts: newPosts,
+    mediaVariants: newVariants,
+  };
+
+  return saveCampaignBundle(cloned);
 }

@@ -36,6 +36,7 @@ create trigger set_brand_guidelines_updated_at
 create table if not exists public.social_connections (
   id uuid primary key default gen_random_uuid(),
   platform text not null unique check (platform in ('linkedin', 'x', 'facebook', 'instagram')),
+  account_type text not null default 'sandbox' check (account_type in ('personal_test', 'company', 'sandbox')),
   account_name text,
   external_account_id text,
   access_token_enc text,
@@ -60,6 +61,7 @@ create table if not exists public.campaigns (
   campaign_goal text,
   target_url text,
   post_type text not null default 'single_image' check (post_type in ('single_image', 'carousel', 'video')),
+  output_language text not null default 'auto' check (output_language in ('auto', 'ja', 'th', 'en')),
   status text not null default 'draft' check (status in ('draft', 'generating', 'in_review', 'scheduled', 'publishing', 'published', 'partial_failed')),
   created_by uuid references auth.users (id) on delete set null,
   created_at timestamptz not null default timezone('utc', now()),
@@ -141,6 +143,23 @@ create trigger set_platform_media_variants_updated_at
   before update on public.platform_media_variants
   for each row execute function public.handle_updated_at();
 
+-- 7. publish_logs (Audit trail of immediate & scheduled publish attempts)
+create table if not exists public.publish_logs (
+  id uuid primary key default gen_random_uuid(),
+  campaign_id uuid not null,
+  campaign_title text not null,
+  platform text not null check (platform in ('linkedin', 'x', 'facebook', 'instagram')),
+  mode text not null check (mode in ('dry_run', 'live')),
+  status text not null check (status in ('published', 'failed')),
+  external_post_id text,
+  external_post_url text,
+  error_message text,
+  media_count integer not null default 0,
+  executed_at timestamptz not null default timezone('utc', now())
+);
+
+create index if not exists idx_publish_logs_executed_at on public.publish_logs (executed_at desc);
+
 -- Row Level Security (Internal team with equal permissions)
 alter table public.brand_guidelines enable row level security;
 alter table public.social_connections enable row level security;
@@ -148,6 +167,7 @@ alter table public.campaigns enable row level security;
 alter table public.media_assets enable row level security;
 alter table public.platform_posts enable row level security;
 alter table public.platform_media_variants enable row level security;
+alter table public.publish_logs enable row level security;
 
 create policy "Authenticated team full access: brand_guidelines"
   on public.brand_guidelines for all to authenticated using (true) with check (true);
@@ -161,6 +181,17 @@ create policy "Authenticated team full access: platform_posts"
   on public.platform_posts for all to authenticated using (true) with check (true);
 create policy "Authenticated team full access: platform_media_variants"
   on public.platform_media_variants for all to authenticated using (true) with check (true);
+create policy "Authenticated team full access: publish_logs"
+  on public.publish_logs for all to authenticated using (true) with check (true);
+
+-- Public Supabase Storage bucket "media" (Free alternative to R2 for IG HTTPS URLs)
+insert into storage.buckets (id, name, public)
+values ('media', 'media', true)
+on conflict (id) do nothing;
+
+create policy "Public read access: media bucket"
+  on storage.objects for select
+  using (bucket_id = 'media');
 
 -- Seed default brand_guidelines row for alt-design-office.tech
 insert into public.brand_guidelines (

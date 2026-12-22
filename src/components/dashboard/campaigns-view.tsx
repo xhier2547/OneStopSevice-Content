@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   CalendarDays,
+  Copy,
   Image as ImageIcon,
   List,
   PlusSquare,
@@ -38,6 +39,23 @@ export function CampaignsView({
   const [view, setView] = useState<"list" | "calendar">("list");
   const [items, setItems] = useState<CalendarCampaignItem[]>(initialItems);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
+
+  async function handleDuplicate(item: CalendarCampaignItem) {
+    setDuplicatingId(item.id);
+    try {
+      const res = await fetch(`/api/campaigns/${item.id}/duplicate`, {
+        method: "POST",
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setItems((prev) => [json.data as CalendarCampaignItem, ...prev]);
+        router.refresh();
+      }
+    } finally {
+      setDuplicatingId(null);
+    }
+  }
 
   async function handleDelete(item: CalendarCampaignItem) {
     if (
@@ -200,10 +218,21 @@ export function CampaignsView({
 
                 <button
                   type="button"
+                  disabled={duplicatingId === item.id}
+                  onClick={() => handleDuplicate(item)}
+                  className="p-2 rounded-lg text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 disabled:opacity-40 transition-colors cursor-pointer shrink-0"
+                  title={t("複製", "Duplicate")}
+                  aria-label={`Duplicate ${item.title}`}
+                >
+                  <Copy className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
                   disabled={deletingId === item.id}
                   onClick={() => handleDelete(item)}
                   className="p-2 rounded-lg text-zinc-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-40 transition-colors cursor-pointer shrink-0"
-                  title="削除"
+                  title={t("削除", "Delete")}
                   aria-label={`Delete ${item.title}`}
                 >
                   <Trash2 className="w-4 h-4" />
