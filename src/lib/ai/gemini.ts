@@ -476,6 +476,7 @@ export async function generatePlatformCopies(params: {
   imageDescriptions?: string[];
   customInstruction?: string;
   outputLanguage?: OutputLanguage;
+  platformAngles?: Partial<Record<Platform, string>>;
 }): Promise<{
   results: Record<Platform, { captionJp: string; hashtags: string[] }>;
   aiSource: AiSource;
@@ -509,11 +510,25 @@ export async function generatePlatformCopies(params: {
   const platformRuleSummary = params.enabledPlatforms
     .map((p) => {
       const rule = g.platformRules[p];
+      const angle = params.platformAngles?.[p]?.trim();
+      const examples = (rule.examplePosts ?? [])
+        .map((ex) => ex.trim())
+        .filter(Boolean)
+        .slice(-3);
+      const exampleBlock =
+        examples.length > 0
+          ? `\n  - Few-shot style examples:\n${examples
+              .map((ex, i) => `    ${i + 1}. "${ex.replace(/\n+/g, " / ")}"`)
+              .join("\n")}`
+          : "";
+      const angleLine = angle
+        ? `\n  - Campaign-specific angle / context focus: ${angle}`
+        : "";
       return `- ${p} (${rule.label}):
   - Politeness/Tone: ${rule.politenessLevel}
   - Structure: ${rule.toneInstructionsJp}
   - Hashtag count: ${rule.hashtagMin}–${rule.hashtagMax}
-  - CTA rule: ${rule.ctaRuleJp}`;
+  - CTA rule: ${rule.ctaRuleJp}${angleLine}${exampleBlock}`;
     })
     .join("\n\n");
 

@@ -75,6 +75,7 @@ interface CampaignRow {
   target_url: string | null;
   post_type: Campaign["postType"];
   output_language?: OutputLanguage | null;
+  platform_angles?: Partial<Record<Platform, string>> | null;
   status: CampaignStatus;
   created_by: string | null;
   created_at: string;
@@ -106,6 +107,8 @@ interface PlatformPostRow {
   hashtags: string[] | null;
   scheduled_at: string | null;
   approved_at: string | null;
+  approved_by?: string | null;
+  review_notes?: string | null;
   publish_status: PublishStatus;
   external_post_id: string | null;
   external_post_url: string | null;
@@ -137,6 +140,7 @@ const mapCampaign = (r: CampaignRow): Campaign => ({
   targetUrl: r.target_url,
   postType: r.post_type,
   outputLanguage: r.output_language ?? "auto",
+  platformAngles: r.platform_angles ?? {},
   status: r.status,
   createdBy: r.created_by,
   createdAt: r.created_at,
@@ -168,6 +172,8 @@ const mapPost = (r: PlatformPostRow): PlatformPost => ({
   hashtags: r.hashtags ?? [],
   scheduledAt: r.scheduled_at,
   approvedAt: r.approved_at,
+  approvedBy: r.approved_by ?? null,
+  reviewNotes: r.review_notes ?? null,
   publishStatus: r.publish_status,
   externalPostId: r.external_post_id,
   externalPostUrl: r.external_post_url,
@@ -300,7 +306,7 @@ export async function saveCampaignBundle(
   if (isSupabaseAdminConfigured()) {
     const sb = createAdminSupabaseClient();
     const c = bundle.campaign;
-    const { error: cErr } = await sb.from("campaigns").upsert({
+    const baseCampaignRow: Record<string, unknown> = {
       id: c.id,
       title: c.title,
       raw_brief_jp: c.rawBriefJp,
@@ -310,7 +316,14 @@ export async function saveCampaignBundle(
       output_language: c.outputLanguage ?? "auto",
       status: c.status,
       created_by: c.createdBy ?? null,
+    };
+    let { error: cErr } = await sb.from("campaigns").upsert({
+      ...baseCampaignRow,
+      platform_angles: c.platformAngles ?? {},
     });
+    if (cErr && (cErr.code === "PGRST204" || cErr.code === "42703")) {
+      ({ error: cErr } = await sb.from("campaigns").upsert(baseCampaignRow));
+    }
     if (cErr) throw new Error(`Supabase saveCampaign: ${cErr.message}`);
 
     if (bundle.mediaAssets.length > 0) {
@@ -334,23 +347,31 @@ export async function saveCampaignBundle(
     }
 
     if (bundle.platformPosts.length > 0) {
-      const { error: pErr } = await sb.from("platform_posts").upsert(
-        bundle.platformPosts.map((p) => ({
-          id: p.id,
-          campaign_id: p.campaignId,
-          platform: p.platform,
-          enabled: p.enabled,
-          generated_caption_jp: p.generatedCaptionJp,
-          edited_caption_jp: p.editedCaptionJp,
-          hashtags: p.hashtags,
-          scheduled_at: p.scheduledAt ?? null,
-          approved_at: p.approvedAt ?? null,
-          publish_status: p.publishStatus,
-          external_post_id: p.externalPostId ?? null,
-          external_post_url: p.externalPostUrl ?? null,
-          error_message: p.errorMessage ?? null,
+      const basePostRows = bundle.platformPosts.map((p) => ({
+        id: p.id,
+        campaign_id: p.campaignId,
+        platform: p.platform,
+        enabled: p.enabled,
+        generated_caption_jp: p.generatedCaptionJp,
+        edited_caption_jp: p.editedCaptionJp,
+        hashtags: p.hashtags,
+        scheduled_at: p.scheduledAt ?? null,
+        approved_at: p.approvedAt ?? null,
+        publish_status: p.publishStatus,
+        external_post_id: p.externalPostId ?? null,
+        external_post_url: p.externalPostUrl ?? null,
+        error_message: p.errorMessage ?? null,
+      }));
+      let { error: pErr } = await sb.from("platform_posts").upsert(
+        basePostRows.map((row, idx) => ({
+          ...row,
+          approved_by: bundle.platformPosts[idx].approvedBy ?? null,
+          review_notes: bundle.platformPosts[idx].reviewNotes ?? null,
         }))
       );
+      if (pErr && (pErr.code === "PGRST204" || pErr.code === "42703")) {
+        ({ error: pErr } = await sb.from("platform_posts").upsert(basePostRows));
+      }
       if (pErr) throw new Error(`Supabase savePosts: ${pErr.message}`);
     }
 
@@ -404,6 +425,8 @@ export async function updatePlatformPost(
     if (patch.hashtags !== undefined) updateRow.hashtags = patch.hashtags;
     if (patch.scheduledAt !== undefined) updateRow.scheduled_at = patch.scheduledAt;
     if (patch.approvedAt !== undefined) updateRow.approved_at = patch.approvedAt;
+    if (patch.approvedBy !== undefined) updateRow.approved_by = patch.approvedBy;
+    if (patch.reviewNotes !== undefined) updateRow.review_notes = patch.reviewNotes;
     if (patch.publishStatus !== undefined) {
       updateRow.publish_status = patch.publishStatus;
     }
@@ -415,13 +438,35 @@ export async function updatePlatformPost(
     }
     if (patch.errorMessage !== undefined) updateRow.error_message = patch.errorMessage;
 
-    const { data: updatedRow, error } = await sb
+    let { data: updatedRow, error } = await sb
       .from("platform_posts")
       .update(updateRow)
       .eq("campaign_id", campaignId)
       .eq("platform", platform)
       .select("*")
       .single();
+
+    if (error && (error.code === "PGRST204" || error.code === "42703")) {
+      const fallbackRow = { ...updateRow };
+      delete fallbackRow.approved_by;
+      delete fallbackRow.review_notes;
+      if (Object.keys(fallbackRow).length > 0) {
+        ({ data: updatedRow, error } = await sb
+          .from("platform_posts")
+          .update(fallbackRow)
+          .eq("campaign_id", campaignId)
+          .eq("platform", platform)
+          .select("*")
+          .single());
+      } else {
+        ({ data: updatedRow, error } = await sb
+          .from("platform_posts")
+          .select("*")
+          .eq("campaign_id", campaignId)
+          .eq("platform", platform)
+          .single());
+      }
+    }
 
     if (error || !updatedRow) return null;
 
@@ -544,6 +589,7 @@ export async function updateCampaignBrief(
     campaignGoal?: string | null;
     targetUrl?: string | null;
     outputLanguage?: OutputLanguage;
+    platformAngles?: Partial<Record<Platform, string>>;
   }
 ): Promise<CampaignBundle | null> {
   if (isSupabaseAdminConfigured()) {
@@ -558,8 +604,20 @@ export async function updateCampaignBrief(
     if (patch.outputLanguage !== undefined) {
       updateRow.output_language = patch.outputLanguage;
     }
+    if (patch.platformAngles !== undefined) {
+      updateRow.platform_angles = patch.platformAngles;
+    }
 
-    const { error } = await sb.from("campaigns").update(updateRow).eq("id", id);
+    let { error } = await sb.from("campaigns").update(updateRow).eq("id", id);
+    if (error && (error.code === "PGRST204" || error.code === "42703")) {
+      const fallbackRow = { ...updateRow };
+      delete fallbackRow.platform_angles;
+      if (Object.keys(fallbackRow).length > 0) {
+        ({ error } = await sb.from("campaigns").update(fallbackRow).eq("id", id));
+      } else {
+        error = null;
+      }
+    }
     if (error) return null;
     return getCampaignById(id);
   }
@@ -591,6 +649,10 @@ export async function updateCampaignBrief(
         patch.outputLanguage !== undefined
           ? patch.outputLanguage
           : existing.campaign.outputLanguage,
+      platformAngles:
+        patch.platformAngles !== undefined
+          ? patch.platformAngles
+          : existing.campaign.platformAngles,
       updatedAt: now,
     },
   };

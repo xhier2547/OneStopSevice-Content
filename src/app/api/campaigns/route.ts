@@ -101,6 +101,24 @@ export async function POST(request: Request) {
     }
   }
 
+  let platformAngles: Partial<Record<Platform, string>> = {};
+  const anglesRaw = formData.get("platformAngles");
+  if (typeof anglesRaw === "string" && anglesRaw.trim()) {
+    try {
+      const parsed = JSON.parse(anglesRaw) as Record<string, unknown>;
+      if (parsed && typeof parsed === "object") {
+        for (const p of PLATFORMS) {
+          const val = parsed[p];
+          if (typeof val === "string" && val.trim()) {
+            platformAngles[p] = val.trim();
+          }
+        }
+      }
+    } catch {
+      platformAngles = {};
+    }
+  }
+
   const files = formData
     .getAll("files")
     .filter((item): item is File => item instanceof File && item.size > 0);
@@ -232,6 +250,7 @@ export async function POST(request: Request) {
     enabledPlatforms,
     guidelines,
     outputLanguage,
+    platformAngles,
     imageDescriptions: isVideoCampaign
       ? ["ショート動画 / リール素材"]
       : mediaAssets
@@ -352,6 +371,7 @@ export async function POST(request: Request) {
           ? "carousel"
           : "single_image",
       outputLanguage,
+      platformAngles,
       status: "in_review",
       createdBy: null,
       createdAt: now,

@@ -155,6 +155,7 @@ export interface Campaign {
   targetUrl?: string | null;
   postType: "single_image" | "carousel" | "video";
   outputLanguage?: OutputLanguage;
+  platformAngles?: Partial<Record<Platform, string>>;
   status: CampaignStatus;
   createdBy?: string | null;
   createdAt: string;
@@ -186,6 +187,8 @@ export interface PlatformPost {
   hashtags: string[];
   scheduledAt?: string | null;
   approvedAt?: string | null;
+  approvedBy?: string | null;
+  reviewNotes?: string | null;
   publishStatus: PublishStatus;
   externalPostId?: string | null;
   externalPostUrl?: string | null;

@@ -21,6 +21,8 @@ import {
   FileText,
   Sparkles,
   BookOpenCheck,
+  GitCompare,
+  MessageSquareText,
 } from "lucide-react";
 import { SocialFeedMockup } from "@/components/campaigns/social-feed-mockup";
 import {
@@ -92,7 +94,15 @@ export function ReviewStudio({
   const [briefLang, setBriefLang] = useState<OutputLanguage>(
     initialData.campaign.outputLanguage ?? "auto"
   );
+  const [briefAngles, setBriefAngles] = useState<Record<Platform, string>>({
+    linkedin: initialData.campaign.platformAngles?.linkedin ?? "",
+    x: initialData.campaign.platformAngles?.x ?? "",
+    facebook: initialData.campaign.platformAngles?.facebook ?? "",
+    instagram: initialData.campaign.platformAngles?.instagram ?? "",
+  });
   const [savingBrief, setSavingBrief] = useState(false);
+  const [showAiDiff, setShowAiDiff] = useState(false);
+  const [savingNotes, setSavingNotes] = useState(false);
 
   const [activePlatform, setActivePlatform] = useState<Platform>(
     initialPlatform ?? "linkedin"
@@ -193,6 +203,9 @@ export function ReviewStudio({
           campaignGoal: briefGoal.trim() || null,
           targetUrl: briefUrl.trim() || null,
           outputLanguage: briefLang,
+          platformAngles: Object.fromEntries(
+            Object.entries(briefAngles).map(([k, v]) => [k, v.trim()])
+          ),
           regenerateAll,
         }),
       });
@@ -283,6 +296,47 @@ export function ReviewStudio({
       });
     } finally {
       setSavingExample(false);
+    }
+  }
+
+  async function handleSaveReviewNotes() {
+    setSavingNotes(true);
+    setNotice(null);
+    try {
+      const res = await fetch(
+        `/api/campaigns/${initialData.campaign.id}/posts/${activePlatform}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            reviewNotes: currentPost.reviewNotes?.trim() || null,
+          }),
+        }
+      );
+      const json = await res.json();
+      if (!res.ok) {
+        setNotice({
+          type: "error",
+          text:
+            json.error ??
+            t("レビューメモの保存に失敗しました。", "Failed to save review notes."),
+        });
+        return;
+      }
+      setPosts((prev) =>
+        prev.map((p) => (p.platform === activePlatform ? json.data : p))
+      );
+      setNotice({
+        type: "success",
+        text: t("レビューメモを保存しました。", "Review note saved."),
+      });
+    } catch {
+      setNotice({
+        type: "error",
+        text: t("通信エラーが発生しました。", "Network error occurred."),
+      });
+    } finally {
+      setSavingNotes(false);
     }
   }
 
@@ -700,6 +754,39 @@ export function ReviewStudio({
               </div>
             </div>
 
+            <div className="space-y-2.5 pt-2 border-t border-zinc-100">
+              <div className="text-xs font-medium text-zinc-700">
+                {t(
+                  "SNS別の切り口・Context指定（任意）",
+                  "Per-Platform Context / Angle Overrides (Optional)"
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {PLATFORMS.map((platform) => (
+                  <div key={platform}>
+                    <label className="block text-[11px] text-zinc-500 mb-1">
+                      {PLATFORM_SPECS[platform].label}
+                    </label>
+                    <input
+                      type="text"
+                      value={briefAngles[platform]}
+                      onChange={(e) =>
+                        setBriefAngles((prev) => ({
+                          ...prev,
+                          [platform]: e.target.value,
+                        }))
+                      }
+                      placeholder={t(
+                        "このSNSで強調したい視点...",
+                        "Angle or context focus for this platform..."
+                      )}
+                      className="w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-xs"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
             <div className="flex flex-wrap gap-2.5 pt-2 border-t border-zinc-100">
               <button
                 type="button"
@@ -810,6 +897,14 @@ export function ReviewStudio({
               )}
             >
               <span>{s.label}</span>
+              {p.reviewNotes?.trim() && (
+                <MessageSquareText
+                  className={cn(
+                    "w-3.5 h-3.5",
+                    isActive ? "text-amber-300" : "text-amber-600"
+                  )}
+                />
+              )}
               <span
                 className={cn(
                   "text-[10px] px-1.5 py-0.5 rounded-full uppercase",
@@ -1165,7 +1260,22 @@ export function ReviewStudio({
               </h2>
               <p className="text-xs text-zinc-500">{spec.toneSummaryJp}</p>
             </div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2">
+              {currentPost.editedCaptionJp !== currentPost.generatedCaptionJp && (
+                <button
+                  type="button"
+                  onClick={() => setShowAiDiff((v) => !v)}
+                  className={cn(
+                    "inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-medium cursor-pointer",
+                    showAiDiff
+                      ? "bg-indigo-50 border-indigo-200 text-indigo-800"
+                      : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
+                  )}
+                >
+                  <GitCompare className="w-3 h-3" />
+                  {t("AI差分", "AI Diff")}
+                </button>
+              )}
               <button
                 type="button"
                 disabled={
@@ -1200,6 +1310,88 @@ export function ReviewStudio({
             }
             className="w-full rounded-lg border border-zinc-300 px-3 py-2.5 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900"
           />
+
+          {/* AI Original vs Human Edited Diff */}
+          {showAiDiff &&
+            currentPost.editedCaptionJp !== currentPost.generatedCaptionJp && (
+              <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-3 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-indigo-900 inline-flex items-center gap-1.5">
+                    <GitCompare className="w-3.5 h-3.5" />
+                    {t("AI生成オリジナルとの比較", "AI Original vs Edited")}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateLocalPost({
+                        editedCaptionJp: currentPost.generatedCaptionJp,
+                      });
+                      setShowAiDiff(false);
+                    }}
+                    className="text-[11px] font-medium text-indigo-700 hover:underline cursor-pointer"
+                  >
+                    {t("AI案に戻す", "Reset to AI Original")}
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  <div className="rounded border border-zinc-200 bg-white p-2.5 space-y-1">
+                    <div className="text-[10px] font-semibold uppercase text-zinc-400">
+                      AI Original
+                    </div>
+                    <p className="whitespace-pre-wrap text-[11px] text-zinc-600 leading-relaxed max-h-40 overflow-y-auto">
+                      {currentPost.generatedCaptionJp}
+                    </p>
+                  </div>
+                  <div className="rounded border border-emerald-200 bg-emerald-50/50 p-2.5 space-y-1">
+                    <div className="text-[10px] font-semibold uppercase text-emerald-700">
+                      Edited
+                    </div>
+                    <p className="whitespace-pre-wrap text-[11px] text-zinc-800 leading-relaxed max-h-40 overflow-y-auto">
+                      {currentPost.editedCaptionJp}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+          {/* Review Notes / Japanese Proofread Comments */}
+          <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-700">
+                <MessageSquareText className="w-3.5 h-3.5" />
+                {t(
+                  "レビュー・日本語チェックメモ",
+                  "Review / Japanese Proofread Notes"
+                )}
+              </span>
+              {currentPost.approvedBy && (
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700">
+                  Approved by {currentPost.approvedBy}
+                </span>
+              )}
+            </div>
+            <textarea
+              rows={2}
+              value={currentPost.reviewNotes ?? ""}
+              onChange={(e) => updateLocalPost({ reviewNotes: e.target.value })}
+              placeholder={t(
+                "例: 敬語がやや硬いため、語尾をもう少し親しみやすく調整してください。",
+                "e.g. Polish Japanese keigo slightly warmer before approving."
+              )}
+              className="w-full rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900"
+            />
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={savingNotes}
+                onClick={handleSaveReviewNotes}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-zinc-300 bg-white text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 cursor-pointer"
+              >
+                {savingNotes && <Loader2 className="w-3 h-3 animate-spin" />}
+                {t("メモを保存", "Save Note")}
+              </button>
+            </div>
+          </div>
 
           {/* X Weighted Counter */}
           {activePlatform === "x" && (

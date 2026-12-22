@@ -81,6 +81,25 @@ const FIT_MODE_OPTIONS: {
   },
 ];
 
+const ANGLE_PLACEHOLDERS: Record<Platform, { ja: string; en: string }> = {
+  linkedin: {
+    ja: "例: ビジネス成果やUI改善の数値を中心に語る",
+    en: "e.g. Focus on business impact & UX metrics",
+  },
+  x: {
+    ja: "例: 1つの学びをシャープな一言で伝える",
+    en: "e.g. One sharp insight or takeaway",
+  },
+  facebook: {
+    ja: "例: チームの開発ストーリーや想いを温かく紹介",
+    en: "e.g. Team story & behind-the-scenes warmth",
+  },
+  instagram: {
+    ja: "例: ビジュアルのこだわりや余白設計を短く紹介",
+    en: "e.g. Visual craft & design aesthetic focus",
+  },
+};
+
 export function NewCampaignForm() {
   const router = useRouter();
   const { locale, t } = useLanguage();
@@ -95,6 +114,13 @@ export function NewCampaignForm() {
   const [enabledPlatforms, setEnabledPlatforms] = useState<Platform[]>([
     ...PLATFORMS,
   ]);
+  const [platformAngles, setPlatformAngles] = useState<Record<Platform, string>>({
+    linkedin: "",
+    x: "",
+    facebook: "",
+    instagram: "",
+  });
+  const [anglesOpen, setAnglesOpen] = useState(false);
   const [previews, setPreviews] = useState<LocalPreview[]>([]);
   const previewsRef = useRef<LocalPreview[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -120,6 +146,8 @@ export function NewCampaignForm() {
     setFitMode("smart_crop");
     setOutputLanguage("auto");
     setEnabledPlatforms([...PLATFORMS]);
+    setPlatformAngles({ linkedin: "", x: "", facebook: "", instagram: "" });
+    setAnglesOpen(false);
     setPreviews([]);
     setError(null);
     setSubmitting(false);
@@ -234,6 +262,14 @@ export function NewCampaignForm() {
       formData.append("fitMode", fitMode);
       formData.append("outputLanguage", outputLanguage);
       formData.append("enabledPlatforms", JSON.stringify(enabledPlatforms));
+      const trimmedAngles = Object.fromEntries(
+        Object.entries(platformAngles)
+          .map(([k, v]) => [k, v.trim()])
+          .filter(([, v]) => Boolean(v))
+      );
+      if (Object.keys(trimmedAngles).length > 0) {
+        formData.append("platformAngles", JSON.stringify(trimmedAngles));
+      }
 
       for (const item of previews) {
         formData.append("files", item.file);
@@ -562,6 +598,58 @@ export function NewCampaignForm() {
                   </button>
                 );
               })}
+            </div>
+
+            {/* Optional Per-Platform Context / Angle Override */}
+            <div className="pt-3 border-t border-zinc-100 space-y-2.5">
+              <button
+                type="button"
+                onClick={() => setAnglesOpen((v) => !v)}
+                className="w-full flex items-center justify-between text-xs font-medium text-zinc-700 hover:text-zinc-900 cursor-pointer"
+              >
+                <span>
+                  {t(
+                    "SNS別の切り口・Context指定（任意）",
+                    "Per-Platform Context / Angle (Optional)"
+                  )}
+                </span>
+                <span className="text-[11px] text-zinc-400">
+                  {anglesOpen ? "▲" : "▼"}
+                </span>
+              </button>
+              {anglesOpen && (
+                <div className="space-y-2.5">
+                  <p className="text-[11px] text-zinc-500">
+                    {t(
+                      "共通のMood & Toneを保ちつつ、各SNSで強調する切り口だけを変えられます。",
+                      "Keep the same brand Mood & Tone while tailoring the angle for each platform."
+                    )}
+                  </p>
+                  {enabledPlatforms.map((platform) => (
+                    <div key={platform} className="space-y-1">
+                      <label className="block text-[11px] font-medium text-zinc-700">
+                        {PLATFORM_SPECS[platform].label}
+                      </label>
+                      <input
+                        type="text"
+                        value={platformAngles[platform]}
+                        onChange={(e) =>
+                          setPlatformAngles((prev) => ({
+                            ...prev,
+                            [platform]: e.target.value,
+                          }))
+                        }
+                        placeholder={
+                          locale === "en"
+                            ? ANGLE_PLACEHOLDERS[platform].en
+                            : ANGLE_PLACEHOLDERS[platform].ja
+                        }
+                        className="w-full rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900"
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </section>
 

@@ -44,6 +44,7 @@ export async function POST(
     enabledPlatforms: [targetPlatform],
     guidelines,
     outputLanguage: bundle.campaign.outputLanguage ?? "auto",
+    platformAngles: bundle.campaign.platformAngles,
     imageDescriptions: bundle.mediaAssets
       .map((a) => a.aiDescriptionJp)
       .filter((d): d is string => Boolean(d)),

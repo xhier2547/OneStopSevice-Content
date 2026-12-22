@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { PLATFORMS, PUBLISH_STATUSES, type Platform } from "@/types/domain";
 import { updatePlatformPost } from "@/lib/campaign-store";
+import {
+  createServerSupabaseClient,
+  isSupabaseServerConfigured,
+} from "@/lib/supabase/server";
 
 const patchPostSchema = z.object({
   editedCaptionJp: z.string().optional(),
@@ -9,6 +13,8 @@ const patchPostSchema = z.object({
   enabled: z.boolean().optional(),
   scheduledAt: z.string().nullable().optional(),
   approvedAt: z.string().nullable().optional(),
+  approvedBy: z.string().max(200).nullable().optional(),
+  reviewNotes: z.string().max(2000).nullable().optional(),
   publishStatus: z.enum(PUBLISH_STATUSES).optional(),
 });
 
@@ -36,7 +42,25 @@ export async function PATCH(
     );
   }
 
-  const updated = await updatePlatformPost(id, platform as Platform, parsed.data);
+  const patch = { ...parsed.data };
+
+  if (patch.publishStatus === "approved" && patch.approvedBy === undefined) {
+    if (isSupabaseServerConfigured()) {
+      try {
+        const sb = await createServerSupabaseClient();
+        const {
+          data: { user },
+        } = await sb.auth.getUser();
+        if (user?.email) {
+          patch.approvedBy = user.email;
+        }
+      } catch {
+        // Ignore if session cannot be read
+      }
+    }
+  }
+
+  const updated = await updatePlatformPost(id, platform as Platform, patch);
   if (!updated) {
     return NextResponse.json({ error: "Post not found" }, { status: 404 });
   }

@@ -17,6 +17,7 @@ const patchBriefSchema = z.object({
   campaignGoal: z.string().nullable().optional(),
   targetUrl: z.string().nullable().optional(),
   outputLanguage: z.enum(OUTPUT_LANGUAGES).optional(),
+  platformAngles: z.record(z.string(), z.string()).optional(),
   regenerateAll: z.boolean().optional(),
 });
 
@@ -93,6 +94,7 @@ export async function PATCH(
     enabledPlatforms: targets,
     guidelines,
     outputLanguage: updated.campaign.outputLanguage ?? "auto",
+    platformAngles: updated.campaign.platformAngles,
     imageDescriptions: updated.mediaAssets
       .map((a) => a.aiDescriptionJp)
       .filter((d): d is string => Boolean(d)),
