@@ -77,10 +77,12 @@ export class LinkedInLiveAdapter implements SocialPublisherAdapter {
     };
 
     try {
-      let mediaUrn: string | null = null;
-      const firstKey = payload.mediaKeys?.[0];
+      const imageUrns: string[] = [];
+      const imageKeys = (payload.mediaKeys ?? [])
+        .filter((k) => !isVideoPath(k))
+        .slice(0, 9);
 
-      if (firstKey && !isVideoPath(firstKey)) {
+      for (const key of imageKeys) {
         const initRes = await fetch(
           "https://api.linkedin.com/rest/images?action=initializeUpload",
           {
@@ -97,7 +99,7 @@ export class LinkedInLiveAdapter implements SocialPublisherAdapter {
         };
 
         if (initRes.ok && initJson.value?.uploadUrl && initJson.value?.image) {
-          const buffer = await readMediaBuffer(firstKey);
+          const buffer = await readMediaBuffer(key);
           const putRes = await fetch(initJson.value.uploadUrl, {
             method: "PUT",
             headers: {
@@ -107,7 +109,7 @@ export class LinkedInLiveAdapter implements SocialPublisherAdapter {
             body: new Uint8Array(buffer),
           });
           if (putRes.ok) {
-            mediaUrn = initJson.value.image;
+            imageUrns.push(initJson.value.image);
           }
         }
       }
@@ -125,11 +127,20 @@ export class LinkedInLiveAdapter implements SocialPublisherAdapter {
         isReshareDisabledByAuthor: false,
       };
 
-      if (mediaUrn) {
+      if (imageUrns.length === 1) {
         body.content = {
           media: {
             title: payload.campaignTitle,
-            id: mediaUrn,
+            id: imageUrns[0],
+          },
+        };
+      } else if (imageUrns.length >= 2) {
+        body.content = {
+          multiImage: {
+            images: imageUrns.map((id, idx) => ({
+              id,
+              altText: `${payload.campaignTitle} (${idx + 1}/${imageUrns.length})`,
+            })),
           },
         };
       }
@@ -281,12 +292,67 @@ export class FacebookLiveAdapter implements SocialPublisherAdapter {
     }
 
     try {
-      const firstKey = payload.mediaKeys?.[0];
-      const isImageKey = Boolean(firstKey) && !isVideoPath(firstKey ?? "");
+      const imageKeys = (payload.mediaKeys ?? [])
+        .filter((k) => !isVideoPath(k))
+        .slice(0, 10);
 
       let res: Response;
-      if (firstKey && isImageKey) {
-        const buffer = await readMediaBuffer(firstKey);
+      if (imageKeys.length > 1) {
+        const mediaFbIds: string[] = [];
+        for (const key of imageKeys) {
+          const buffer = await readMediaBuffer(key);
+          const form = new FormData();
+          form.append(
+            "source",
+            new Blob([new Uint8Array(buffer)], { type: "image/jpeg" }),
+            "post.jpg"
+          );
+          form.append("published", "false");
+          form.append("access_token", payload.accessToken);
+
+          const uploadRes = await fetch(
+            `https://graph.facebook.com/v21.0/${encodeURIComponent(payload.accountId)}/photos`,
+            {
+              method: "POST",
+              body: form,
+            }
+          );
+
+          const uploadJson = (await uploadRes.json().catch(() => ({}))) as {
+            id?: string;
+            error?: { message?: string };
+          };
+
+          if (!uploadRes.ok || !uploadJson.id) {
+            return {
+              ok: false,
+              mode: "live",
+              errorMessage: `Facebook photo upload error (${uploadRes.status}): ${uploadJson.error?.message ?? "Unknown error"}`,
+            };
+          }
+          mediaFbIds.push(uploadJson.id);
+        }
+
+        const params = new URLSearchParams({
+          message: buildFullCaption(payload),
+          access_token: payload.accessToken,
+        });
+        mediaFbIds.forEach((fbId, idx) => {
+          params.append(
+            `attached_media[${idx}]`,
+            JSON.stringify({ media_fbid: fbId })
+          );
+        });
+
+        res = await fetch(
+          `https://graph.facebook.com/v21.0/${encodeURIComponent(payload.accountId)}/feed`,
+          {
+            method: "POST",
+            body: params,
+          }
+        );
+      } else if (imageKeys.length === 1) {
+        const buffer = await readMediaBuffer(imageKeys[0]);
         const form = new FormData();
         form.append(
           "source",

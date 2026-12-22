@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getOAuthConfiguredMap } from "@/lib/oauth-config";
 import {
   listConnections,
   listPublishLogs,
@@ -16,5 +17,6 @@ export async function GET() {
     publishMode: getPublishMode(),
     connections: connections.map(toSafeConnection),
     logs,
+    oauthConfigured: getOAuthConfiguredMap(),
   });
 }

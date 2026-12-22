@@ -15,6 +15,7 @@ import {
   Trash2,
   KeyRound,
   FlaskConical,
+  Link2,
 } from "lucide-react";
 import { PLATFORMS, PLATFORM_SPECS, type Platform } from "@/types/domain";
 import type {
@@ -130,11 +131,34 @@ const PLATFORM_TOKEN_GUIDES: Record<
   },
 };
 
+const OAUTH_ENV_HINT: Record<Platform, string> = {
+  linkedin: "LINKEDIN_CLIENT_ID / LINKEDIN_CLIENT_SECRET",
+  x: "X_CLIENT_ID / X_CLIENT_SECRET",
+  facebook: "META_APP_ID / META_APP_SECRET",
+  instagram: "META_APP_ID / META_APP_SECRET",
+};
+
+function getTokenExpiryInfo(expiresAt: string | null): {
+  status: "expired" | "expiring_soon" | "ok";
+  daysLeft: number;
+} | null {
+  if (!expiresAt) return null;
+  const diffMs = new Date(expiresAt).getTime() - Date.now();
+  if (Number.isNaN(diffMs)) return null;
+  const daysLeft = Math.ceil(diffMs / 86_400_000);
+  if (daysLeft < 0) return { status: "expired", daysLeft: 0 };
+  if (daysLeft <= 7) return { status: "expiring_soon", daysLeft };
+  return { status: "ok", daysLeft };
+}
+
 export function ConnectionsManager() {
   const { t, locale } = useLanguage();
   const [publishMode, setPublishMode] = useState<"dry_run" | "live">("dry_run");
   const [connections, setConnections] = useState<SafeSocialConnection[]>([]);
   const [logs, setLogs] = useState<PublishLogRecord[]>([]);
+  const [oauthConfigured, setOauthConfigured] = useState<
+    Partial<Record<Platform, boolean>>
+  >({});
   const [loading, setLoading] = useState(true);
   const [guideOpen, setGuideOpen] = useState(true);
 
@@ -160,10 +184,36 @@ export function ConnectionsManager() {
     setPublishMode(json.publishMode === "live" ? "live" : "dry_run");
     setConnections(json.connections ?? []);
     setLogs(json.logs ?? []);
+    setOauthConfigured(json.oauthConfigured ?? {});
   }
 
   useEffect(() => {
     let active = true;
+    const params = new URLSearchParams(window.location.search);
+    const oauthSuccess = params.get("oauthSuccess");
+    const oauthError = params.get("oauthError");
+    const errPlatform = params.get("platform");
+
+    let oauthNotice: { type: "success" | "error"; text: string } | null = null;
+    if (oauthSuccess || oauthError) {
+      if (oauthSuccess && (PLATFORMS as readonly string[]).includes(oauthSuccess)) {
+        const label = PLATFORM_SPECS[oauthSuccess as Platform].label;
+        oauthNotice = {
+          type: "success",
+          text: `${label} OAuth connected successfully.`,
+        };
+      } else if (oauthError) {
+        const hint =
+          oauthError === "missing_env" &&
+          errPlatform &&
+          (PLATFORMS as readonly string[]).includes(errPlatform)
+            ? `Missing env vars: ${OAUTH_ENV_HINT[errPlatform as Platform]}`
+            : `OAuth error: ${oauthError}`;
+        oauthNotice = { type: "error", text: hint };
+      }
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+
     async function load() {
       try {
         const res = await fetch("/api/connections", { cache: "no-store" });
@@ -173,6 +223,8 @@ export function ConnectionsManager() {
         setPublishMode(json.publishMode === "live" ? "live" : "dry_run");
         setConnections(json.connections ?? []);
         setLogs(json.logs ?? []);
+        setOauthConfigured(json.oauthConfigured ?? {});
+        if (oauthNotice) setNotice(oauthNotice);
       } catch {
         if (active) {
           setNotice({ type: "error", text: "連携状態の取得に失敗しました。" });
@@ -457,6 +509,10 @@ export function ConnectionsManager() {
             const isConnected = conn.status === "connected";
             const isEditing = editingPlatform === platform;
             const isBusy = savingPlatform === platform;
+            const isOAuthReady = Boolean(oauthConfigured[platform]);
+            const expiryInfo = isConnected
+              ? getTokenExpiryInfo(conn.expiresAt)
+              : null;
 
             return (
               <div
@@ -490,9 +546,27 @@ export function ConnectionsManager() {
                         </p>
                       )}
                       {isConnected && conn.expiresAt && (
-                        <p className="text-[11px] text-zinc-400">
-                          期限: {new Date(conn.expiresAt).toLocaleDateString("ja-JP")}
-                        </p>
+                        <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                          <p className="text-[11px] text-zinc-400">
+                            {t("期限:", "Expires:")}{" "}
+                            {new Date(conn.expiresAt).toLocaleDateString("ja-JP")}
+                          </p>
+                          {expiryInfo?.status === "expired" && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-red-50 border border-red-200 text-[10px] font-semibold text-red-700">
+                              <AlertTriangle className="w-2.5 h-2.5" />
+                              {t("期限切れ", "Expired")}
+                            </span>
+                          )}
+                          {expiryInfo?.status === "expiring_soon" && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[10px] font-semibold text-amber-800">
+                              <AlertTriangle className="w-2.5 h-2.5" />
+                              {t(
+                                `残り${expiryInfo.daysLeft}日`,
+                                `Expires in ${expiryInfo.daysLeft}d`
+                              )}
+                            </span>
+                          )}
+                        </div>
                       )}
                     </div>
                   </div>
@@ -518,6 +592,29 @@ export function ConnectionsManager() {
 
                 {/* Actions */}
                 <div className="flex flex-wrap gap-2 pt-2 border-t border-zinc-100">
+                  <a
+                    href={`/api/oauth/${platform}/start`}
+                    title={
+                      isOAuthReady
+                        ? t(
+                            `${spec.label} と OAuth 2.0 で接続`,
+                            `Connect ${spec.label} via OAuth 2.0`
+                          )
+                        : t(
+                            `環境変数が必要です: ${OAUTH_ENV_HINT[platform]}`,
+                            `Requires env: ${OAUTH_ENV_HINT[platform]}`
+                          )
+                    }
+                    className={cn(
+                      "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors",
+                      isOAuthReady
+                        ? "bg-indigo-600 text-white hover:bg-indigo-700"
+                        : "border border-dashed border-zinc-300 bg-zinc-50 text-zinc-500 hover:bg-zinc-100"
+                    )}
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                    {t("1-Click OAuth", "1-Click OAuth")}
+                  </a>
                   <button
                     type="button"
                     disabled={isBusy}
@@ -552,6 +649,14 @@ export function ConnectionsManager() {
                     </button>
                   )}
                 </div>
+                {!isOAuthReady && (
+                  <p className="text-[10px] text-zinc-400">
+                    {t(
+                      `OAuth未設定: .env に ${OAUTH_ENV_HINT[platform]} を設定すると1クリック接続が有効になります。`,
+                      `OAuth setup: set ${OAUTH_ENV_HINT[platform]} in .env to enable 1-click connect.`
+                    )}
+                  </p>
+                )}
 
                 {/* Inline Token Form */}
                 {isEditing && (() => {
