@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { OUTPUT_LANGUAGES } from "@/types/domain";
-import { DEFAULT_BRAND_GUIDELINES } from "@/lib/brand-defaults";
+import { getBrandGuidelines } from "@/lib/brand-store";
 import {
   deleteCampaignById,
   getCampaignById,
@@ -84,13 +84,14 @@ export async function PATCH(
       ? enabledPlatforms
       : updated.platformPosts.map((p) => p.platform);
 
+  const { data: guidelines } = await getBrandGuidelines();
   const copyResult = await generatePlatformCopies({
     title: updated.campaign.title,
     rawBriefJp: updated.campaign.rawBriefJp,
     campaignGoal: updated.campaign.campaignGoal ?? undefined,
     targetUrl: updated.campaign.targetUrl ?? undefined,
     enabledPlatforms: targets,
-    guidelines: DEFAULT_BRAND_GUIDELINES,
+    guidelines,
     outputLanguage: updated.campaign.outputLanguage ?? "auto",
     imageDescriptions: updated.mediaAssets
       .map((a) => a.aiDescriptionJp)

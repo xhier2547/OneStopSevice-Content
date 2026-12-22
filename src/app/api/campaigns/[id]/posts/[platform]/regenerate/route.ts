@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { PLATFORMS, type Platform } from "@/types/domain";
-import { DEFAULT_BRAND_GUIDELINES } from "@/lib/brand-defaults";
+import { getBrandGuidelines } from "@/lib/brand-store";
 import { getCampaignById, updatePlatformPost } from "@/lib/campaign-store";
 import { generatePlatformCopies } from "@/lib/ai/gemini";
 
@@ -34,6 +34,7 @@ export async function POST(
     return NextResponse.json({ error: "Campaign not found" }, { status: 404 });
   }
 
+  const { data: guidelines } = await getBrandGuidelines();
   const targetPlatform = platform as Platform;
   const copyResult = await generatePlatformCopies({
     title: bundle.campaign.title,
@@ -41,7 +42,7 @@ export async function POST(
     campaignGoal: bundle.campaign.campaignGoal ?? undefined,
     targetUrl: bundle.campaign.targetUrl ?? undefined,
     enabledPlatforms: [targetPlatform],
-    guidelines: DEFAULT_BRAND_GUIDELINES,
+    guidelines,
     outputLanguage: bundle.campaign.outputLanguage ?? "auto",
     imageDescriptions: bundle.mediaAssets
       .map((a) => a.aiDescriptionJp)

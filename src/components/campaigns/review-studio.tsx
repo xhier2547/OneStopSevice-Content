@@ -20,6 +20,7 @@ import {
   RotateCcw,
   FileText,
   Sparkles,
+  BookOpenCheck,
 } from "lucide-react";
 import { SocialFeedMockup } from "@/components/campaigns/social-feed-mockup";
 import {
@@ -103,6 +104,7 @@ export function ReviewStudio({
   const [activeVariantIdx, setActiveVariantIdx] = useState(0);
 
   const [savingPost, setSavingPost] = useState(false);
+  const [savingExample, setSavingExample] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [publishingAll, setPublishingAll] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
@@ -235,6 +237,52 @@ export function ReviewStudio({
       });
     } finally {
       setSavingBrief(false);
+    }
+  }
+
+  async function handleSaveBrandExample() {
+    const caption = currentPost.editedCaptionJp.trim();
+    if (caption.length < 5) return;
+    setSavingExample(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/brand-guidelines/examples", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          platform: activePlatform,
+          caption,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setNotice({
+          type: "error",
+          text:
+            json.error ??
+            t("お手本の保存に失敗しました。", "Failed to save brand example."),
+        });
+        return;
+      }
+      setNotice({
+        type: "success",
+        text: json.added
+          ? t(
+              `${spec.label} のお手本として Brand Voice に保存しました（計${json.totalExamples}件）。`,
+              `Saved as a ${spec.label} Brand Voice example (${json.totalExamples} total).`
+            )
+          : t(
+              "このテキストはすでにお手本に登録されています。",
+              "This caption is already saved in Brand Voice examples."
+            ),
+      });
+    } catch {
+      setNotice({
+        type: "error",
+        text: t("通信エラーが発生しました。", "Network error occurred."),
+      });
+    } finally {
+      setSavingExample(false);
     }
   }
 
@@ -1110,21 +1158,38 @@ export function ReviewStudio({
 
         {/* Right: Japanese Copy Editor & Approval */}
         <section className="rounded-xl border border-zinc-200 bg-white p-6 space-y-5 flex flex-col">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-semibold text-zinc-900">
                 {t("Copy Editor", "Copy Editor")}
               </h2>
               <p className="text-xs text-zinc-500">{spec.toneSummaryJp}</p>
             </div>
-            <label className="inline-flex items-center gap-1.5 text-xs text-zinc-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={currentPost.enabled}
-                onChange={(e) => updateLocalPost({ enabled: e.target.checked })}
-              />
-              {t("配信対象", "Enabled")}
-            </label>
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                disabled={
+                  savingExample || currentPost.editedCaptionJp.trim().length < 5
+                }
+                onClick={handleSaveBrandExample}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-zinc-200 bg-zinc-50 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-50 cursor-pointer"
+              >
+                {savingExample ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <BookOpenCheck className="w-3 h-3" />
+                )}
+                {t("お手本に追加", "Save as Brand Example")}
+              </button>
+              <label className="inline-flex items-center gap-1.5 text-xs text-zinc-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={currentPost.enabled}
+                  onChange={(e) => updateLocalPost({ enabled: e.target.checked })}
+                />
+                {t("配信対象", "Enabled")}
+              </label>
+            </div>
           </div>
 
           <textarea

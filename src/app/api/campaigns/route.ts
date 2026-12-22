@@ -12,7 +12,7 @@ import {
   type PlatformMediaVariant,
   type PlatformPost,
 } from "@/types/domain";
-import { DEFAULT_BRAND_GUIDELINES } from "@/lib/brand-defaults";
+import { getBrandGuidelines } from "@/lib/brand-store";
 import { listCampaigns, saveCampaignBundle } from "@/lib/campaign-store";
 import { getImageMetadata, processImageVariant } from "@/lib/media-processor";
 import { processVideoVariant } from "@/lib/video-processor";
@@ -159,7 +159,7 @@ export async function POST(request: Request) {
 
   const now = new Date().toISOString();
   const campaignId = randomUUID();
-  const guidelines = DEFAULT_BRAND_GUIDELINES;
+  const { data: guidelines } = await getBrandGuidelines();
 
   const mediaAssets: MediaAsset[] = [];
   const rawBuffers: { asset: MediaAsset; buffer: Buffer; ext: string }[] = [];
