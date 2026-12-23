@@ -6,6 +6,7 @@ import {
   type Platform,
 } from "@/types/domain";
 import { countXWeightedChars, X_MAX_WEIGHT } from "@/lib/x-text";
+import { TONE_4E_OPTIONS } from "@/lib/japanese-marketing";
 import {
   detectImageFocalPointWithClaude,
   generatePlatformCopiesWithClaude,
@@ -478,6 +479,7 @@ export async function generatePlatformCopies(params: {
   outputLanguage?: OutputLanguage;
   platformAngles?: Partial<Record<Platform, string>>;
   approvedKnowledge?: string[];
+  tone4E?: string;
 }): Promise<{
   results: Record<Platform, { captionJp: string; hashtags: string[] }>;
   aiSource: AiSource;
@@ -540,6 +542,13 @@ export async function generatePlatformCopies(params: {
           .join("\n")}`
       : "";
 
+  const tone4EOption = params.tone4E
+    ? TONE_4E_OPTIONS.find((opt) => opt.id === params.tone4E)
+    : undefined;
+  const tone4ELine = tone4EOption
+    ? `\n4E Content Intent / Mood: ${tone4EOption.labelEn} (${tone4EOption.labelJa}) — ${tone4EOption.promptDirective}`
+    : "";
+
   const prompt = `You are a senior social media copywriter for "${g.brandName}".
 Adapt the brief below into clean, engaging, ready-to-publish posts in **${targetLanguageName}** for each platform.
 
@@ -557,7 +566,7 @@ Campaign details:
 - Goal: ${params.campaignGoal || "Unspecified"}
 - Target URL: ${params.targetUrl || "None"}
 - Media description: ${(params.imageDescriptions ?? []).join(" / ") || "None"}
-- Extra instruction: ${params.customInstruction || "None"}
+- Extra instruction: ${params.customInstruction || "None"}${tone4ELine}
 
 Raw brief:
 ${params.rawBriefJp}

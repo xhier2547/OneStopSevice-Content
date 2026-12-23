@@ -20,6 +20,10 @@ import {
   type CampaignTemplateId,
 } from "@/lib/campaign-templates";
 import {
+  TONE_4E_OPTIONS,
+  type Tone4EMode,
+} from "@/lib/japanese-marketing";
+import {
   OUTPUT_LANGUAGES,
   PLATFORMS,
   PLATFORM_SPECS,
@@ -117,6 +121,7 @@ export function NewCampaignForm() {
   const [targetUrl, setTargetUrl] = useState("https://alt-design-office.tech");
   const [fitMode, setFitMode] = useState<FitMode>("smart_crop");
   const [outputLanguage, setOutputLanguage] = useState<OutputLanguage>("auto");
+  const [tone4E, setTone4E] = useState<Tone4EMode | "">("");
   const [selectedTemplateId, setSelectedTemplateId] =
     useState<CampaignTemplateId | null>(null);
   const [enabledPlatforms, setEnabledPlatforms] = useState<Platform[]>([
@@ -153,6 +158,7 @@ export function NewCampaignForm() {
     setTargetUrl("https://alt-design-office.tech");
     setFitMode("smart_crop");
     setOutputLanguage("auto");
+    setTone4E("");
     setSelectedTemplateId(null);
     setEnabledPlatforms([...PLATFORMS]);
     setPlatformAngles({ linkedin: "", x: "", facebook: "", instagram: "" });
@@ -306,6 +312,9 @@ export function NewCampaignForm() {
       formData.append("targetUrl", targetUrl.trim());
       formData.append("fitMode", fitMode);
       formData.append("outputLanguage", outputLanguage);
+      if (tone4E) {
+        formData.append("tone4E", tone4E);
+      }
       formData.append("enabledPlatforms", JSON.stringify(enabledPlatforms));
       const trimmedAngles = Object.fromEntries(
         Object.entries(platformAngles)
@@ -536,6 +545,35 @@ export function NewCampaignForm() {
                           : "English"}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                {t(
+                  "4E コンテンツ意図 / Mood（任意）",
+                  "4E Mood / Intent (Optional)"
+                )}
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {TONE_4E_OPTIONS.map((opt) => {
+                  const active = tone4E === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setTone4E(active ? "" : opt.id)}
+                      className={cn(
+                        "px-3 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer",
+                        active
+                          ? "border-zinc-900 bg-zinc-900 text-white"
+                          : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
+                      )}
+                    >
+                      {locale === "en" ? opt.labelEn : opt.labelJa}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </section>

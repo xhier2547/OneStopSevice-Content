@@ -44,7 +44,16 @@ import { countXWeightedChars, findNgWords, X_MAX_WEIGHT } from "@/lib/x-text";
 import { cn } from "@/lib/utils";
 import { useLanguage } from "@/components/i18n/language-provider";
 import { CAMPAIGN_TEMPLATES } from "@/lib/campaign-templates";
-import type { ToneCheckResult } from "@/lib/ai/claude";
+import type {
+  HookVariant,
+  HookVariantsResult,
+  ToneCheckResult,
+} from "@/lib/ai/claude";
+import {
+  FOLD_LINE_LIMITS,
+  JST_PEAK_SLOTS,
+  getNextJstPeakSlotLocalInput,
+} from "@/lib/japanese-marketing";
 import { scanCaptionForLeaks } from "@/lib/security-scanner";
 import type { SafeSocialConnection } from "@/lib/publish-store";
 
@@ -109,6 +118,8 @@ export function ReviewStudio({
   const [savingNotes, setSavingNotes] = useState(false);
   const [checkingTone, setCheckingTone] = useState(false);
   const [toneResult, setToneResult] = useState<ToneCheckResult | null>(null);
+  const [generatingHooks, setGeneratingHooks] = useState(false);
+  const [hookVariants, setHookVariants] = useState<HookVariant[]>([]);
   const [ndaTerms, setNdaTerms] = useState<string[]>([]);
 
   useEffect(() => {
@@ -196,6 +207,13 @@ export function ReviewStudio({
   const hasBlockingSecurityIssue = securityFindings.some(
     (f) => f.type === "nda_term" || f.type === "internal_url"
   );
+  const foldLineLimit = FOLD_LINE_LIMITS[activePlatform];
+  const openingCharCount = useMemo(() => {
+    const trimmed = currentPost.editedCaptionJp.trim();
+    if (!trimmed) return 0;
+    const firstBlock = trimmed.split(/\r?\n\s*\r?\n/)[0] ?? trimmed;
+    return firstBlock.trim().length;
+  }, [currentPost.editedCaptionJp]);
 
   const isVideoCampaign = initialData.campaign.postType === "video";
   const allowedRatios = useMemo(
@@ -365,6 +383,64 @@ export function ReviewStudio({
     } finally {
       setCheckingTone(false);
     }
+  }
+
+  async function handleGenerateHooks() {
+    const caption = currentPost.editedCaptionJp.trim();
+    if (!caption) return;
+    setGeneratingHooks(true);
+    setNotice(null);
+    try {
+      const res = await fetch(
+        `/api/campaigns/${initialData.campaign.id}/posts/${activePlatform}/hooks`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ caption }),
+        }
+      );
+      const json = await res.json();
+      if (!res.ok || !json.data) {
+        setNotice({
+          type: "error",
+          text:
+            json.error ??
+            t("フック案の生成に失敗しました。", "Failed to generate hooks."),
+        });
+        return;
+      }
+      const data = json.data as HookVariantsResult;
+      setHookVariants(Array.isArray(data.hooks) ? data.hooks : []);
+    } catch {
+      setNotice({
+        type: "error",
+        text: t("通信エラーが発生しました。", "Network error occurred."),
+      });
+    } finally {
+      setGeneratingHooks(false);
+    }
+  }
+
+  function applyHookVariant(hookText: string) {
+    const cleanHook = hookText.trim();
+    if (!cleanHook) return;
+    const current = currentPost.editedCaptionJp;
+    const lines = current.split("\n");
+    const nonEmptyCount = lines.filter((l) => l.trim().length > 0).length;
+
+    let updated: string;
+    if (!current.trim()) {
+      updated = cleanHook;
+    } else if (nonEmptyCount <= 1) {
+      updated = `${cleanHook}\n${current}`;
+    } else {
+      const firstNonEmptyIdx = lines.findIndex((l) => l.trim().length > 0);
+      lines[firstNonEmptyIdx] = cleanHook;
+      updated = lines.join("\n");
+    }
+
+    updateLocalPost({ editedCaptionJp: updated });
+    setHookVariants([]);
   }
 
   async function handleSaveReviewNotes() {
@@ -1001,6 +1077,7 @@ export function ReviewStudio({
                 setActivePlatform(platform);
                 setActiveVariantIdx(0);
                 setToneResult(null);
+                setHookVariants([]);
                 setNotice(null);
               }}
               className={cn(
@@ -1390,6 +1467,21 @@ export function ReviewStudio({
                 )}
                 {t("品質チェック", "Check Tone / JP")}
               </button>
+              <button
+                type="button"
+                disabled={
+                  generatingHooks || !currentPost.editedCaptionJp.trim()
+                }
+                onClick={handleGenerateHooks}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-amber-200 bg-amber-50 text-[11px] font-medium text-amber-800 hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
+              >
+                {generatingHooks ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3 h-3" />
+                )}
+                {t("フック3案", "3 Hooks")}
+              </button>
               {currentPost.editedCaptionJp !== currentPost.generatedCaptionJp && (
                 <button
                   type="button"
@@ -1431,6 +1523,42 @@ export function ReviewStudio({
             </div>
           </div>
 
+          {hookVariants.length > 0 && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50/50 p-3 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-amber-950 inline-flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                  {t("冒頭フック3案（クリックして反映）", "3 Hook Variants (click to apply)")}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setHookVariants([])}
+                  className="text-zinc-400 hover:text-zinc-700 cursor-pointer"
+                  aria-label="Close hook picker"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 gap-1.5">
+                {hookVariants.map((hook, idx) => (
+                  <button
+                    key={`${hook.style}-${idx}`}
+                    type="button"
+                    onClick={() => applyHookVariant(hook.text)}
+                    className="w-full text-left rounded-md border border-amber-200 bg-white px-2.5 py-2 hover:bg-amber-50 hover:border-amber-300 transition-colors cursor-pointer space-y-0.5"
+                  >
+                    <div className="text-[10px] font-semibold uppercase tracking-wide text-amber-700">
+                      {hook.style}
+                    </div>
+                    <div className="text-xs text-zinc-800 leading-snug">
+                      {hook.text}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <textarea
             rows={10}
             value={currentPost.editedCaptionJp}
@@ -1439,6 +1567,35 @@ export function ReviewStudio({
             }
             className="w-full rounded-lg border border-zinc-300 px-3 py-2.5 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900"
           />
+
+          {(activePlatform === "linkedin" ||
+            activePlatform === "instagram" ||
+            activePlatform === "facebook") && (
+            <div
+              className={cn(
+                "flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-[11px]",
+                openingCharCount > foldLineLimit
+                  ? "border-amber-200 bg-amber-50 text-amber-900"
+                  : "border-zinc-200 bg-zinc-50 text-zinc-600"
+              )}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                {openingCharCount > foldLineLimit && (
+                  <AlertTriangle className="w-3 h-3 shrink-0 text-amber-600" />
+                )}
+                {t(
+                  "冒頭「さらに表示 / 続きを読む」目安",
+                  "Fold-line (See more) opening check"
+                )}
+              </span>
+              <span className="font-mono font-semibold">
+                {openingCharCount} / {foldLineLimit}
+                {openingCharCount > foldLineLimit
+                  ? t("（折り返し注意）", " (truncated)")
+                  : ""}
+              </span>
+            </div>
+          )}
 
           {/* AI Original vs Human Edited Diff */}
           {showAiDiff &&
@@ -1700,6 +1857,12 @@ export function ReviewStudio({
                 {t("追加", "Add")}
               </button>
             </div>
+            <p className="text-[11px] text-zinc-500">
+              {t(
+                "推奨ハッシュタグ構成: Big 1–2 / Mid 2–3 / Brand 1",
+                "JP Hashtag Mix Hint: Big 1–2 / Mid 2–3 / Brand 1"
+              )}
+            </p>
           </div>
 
           {/* Regenerate */}
@@ -1880,6 +2043,22 @@ export function ReviewStudio({
                 onChange={(e) => setScheduleInput(e.target.value)}
                 className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs"
               />
+              <div className="flex flex-wrap items-center gap-1">
+                {JST_PEAK_SLOTS.map((slot) => (
+                  <button
+                    key={slot.id}
+                    type="button"
+                    onClick={() =>
+                      setScheduleInput(
+                        getNextJstPeakSlotLocalInput(slot.hourJst, slot.minuteJst)
+                      )
+                    }
+                    className="px-2 py-1 rounded-md border border-zinc-200 bg-zinc-50 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                  >
+                    {locale === "en" ? slot.labelEn : slot.labelJa}
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
                 disabled={savingPost || publishing}

@@ -270,3 +270,99 @@ Return ONLY valid JSON matching:
     aiSource: "claude",
   };
 }
+
+export interface HookVariant {
+  style: string;
+  text: string;
+}
+
+export interface HookVariantsResult {
+  hooks: HookVariant[];
+  aiSource: "claude" | "local";
+}
+
+export async function generateHookVariantsWithClaude(params: {
+  platform: Platform;
+  caption: string;
+  guidelines: BrandGuidelines;
+  tone4E?: string;
+}): Promise<HookVariantsResult> {
+  const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error("ANTHROPIC_API_KEY is not configured.");
+  }
+
+  const rule = params.guidelines.platformRules[params.platform];
+  const toneLine = params.tone4E?.trim()
+    ? `\n- 4E Content Tone: ${params.tone4E.trim()}`
+    : "";
+
+  const prompt = `Write 3 scroll-stopping opening hook variants (1–2 short lines each) for this ${rule.label} post.
+
+Rules:
+- Brand: ${params.guidelines.brandName}
+- Politeness / keigo level: ${rule.politenessLevel}
+- Forbidden NG words: ${params.guidelines.ngWords.join(", ") || "None"}${toneLine}
+- Language: Keep ALL hook texts in the SAME language as the caption below.
+- Do NOT use raw Markdown syntax (no **, ###, backticks).
+
+Current caption:
+"""
+${params.caption}
+"""
+
+Return ONLY valid JSON matching:
+{"hooks": [{"style": "Question", "text": "..."}, {"style": "Metric / Impact", "text": "..."}, {"style": "Sharp Insight", "text": "..."}]}`;
+
+  const res = await fetch(ANTHROPIC_API_URL, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-api-key": apiKey,
+      "anthropic-version": ANTHROPIC_VERSION,
+    },
+    body: JSON.stringify({
+      model: getClaudeModel(),
+      max_tokens: 1024,
+      output_config: { effort: "low" },
+      system:
+        "You are a senior Japanese & multilingual social media copywriter specializing in high-retention opening hooks. Respond with ONLY a valid JSON object (no markdown fences, no commentary).",
+      messages: [
+        {
+          role: "user",
+          content: prompt,
+        },
+      ],
+    }),
+  });
+
+  const json = (await res.json()) as AnthropicResponse;
+  if (!res.ok) {
+    throw new Error(
+      `Claude Hook Variants error (${res.status}): ${json.error?.message ?? "Unknown error"}`
+    );
+  }
+
+  const text = json.content?.find((c) => c.type === "text")?.text ?? "{}";
+  const parsed = JSON.parse(extractJsonObject(text)) as {
+    hooks?: unknown;
+  };
+
+  const hooks: HookVariant[] = Array.isArray(parsed.hooks)
+    ? parsed.hooks
+        .map((item) => {
+          const obj = item as { style?: unknown; text?: unknown };
+          return {
+            style: typeof obj?.style === "string" ? obj.style.trim() : "Hook",
+            text: typeof obj?.text === "string" ? obj.text.trim() : "",
+          };
+        })
+        .filter((h) => h.text.length > 0)
+        .slice(0, 3)
+    : [];
+
+  return {
+    hooks,
+    aiSource: "claude",
+  };
+}

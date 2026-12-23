@@ -85,6 +85,7 @@ export async function POST(request: Request) {
   )
     ? (outputLangRaw as OutputLanguage)
     : "auto";
+  const tone4E = String(formData.get("tone4E") ?? "").trim() || undefined;
 
   let enabledPlatforms: Platform[] = [...PLATFORMS];
   const enabledRaw = formData.get("enabledPlatforms");
@@ -256,6 +257,7 @@ export async function POST(request: Request) {
     outputLanguage,
     platformAngles,
     approvedKnowledge,
+    tone4E,
     imageDescriptions: isVideoCampaign
       ? ["ショート動画 / リール素材"]
       : mediaAssets

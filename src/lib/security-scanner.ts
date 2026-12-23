@@ -1,8 +1,24 @@
 export interface SecurityFinding {
-  type: "email" | "phone" | "internal_url" | "nda_term";
+  type: "email" | "phone" | "internal_url" | "nda_term" | "ad_law";
   label: string;
   value: string;
 }
+
+const AD_LAW_TERMS = [
+  "日本一",
+  "業界No.1",
+  "業界No1",
+  "No.1",
+  "世界初",
+  "100%",
+  "必ず",
+  "絶対",
+  "完全無料",
+  "最安値",
+  "最安",
+  "奇跡",
+  "永久保証",
+] as const;
 
 const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
 const PHONE_REGEX = /(?<!\d)(?:\+?\d{1,3}[\s-]?)?(?:0\d{1,4}[\s-]?\d{2,4}[\s-]?\d{3,4})(?!\d)/g;
@@ -52,6 +68,16 @@ export function scanCaptionForLeaks(
       push({
         type: "nda_term",
         label: "NDA / Confidential",
+        value: term,
+      });
+    }
+  }
+
+  for (const term of AD_LAW_TERMS) {
+    if (lower.includes(term.toLowerCase())) {
+      push({
+        type: "ad_law",
+        label: "景品表示法 / Ad-Law Risk",
         value: term,
       });
     }

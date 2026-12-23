@@ -48,6 +48,10 @@
 - [x] **Brand Learning Loop**: ปุ่ม `Save as Brand Example` (`Review Studio`) และ `Learn Style` (`Dashboard`) เพิ่มโพสต์จริงเข้า `examplePosts` ของ `Brand Voice` และฉีด Few-Shot Examples เข้า prompt ของ Claude/Gemini อัตโนมัติ
 - [x] **Campaign Templates / Content Pillars** (`src/lib/campaign-templates.ts`): แม่แบบ `制作実績 (Case Study)`, `UI/UX Tips`, `Team Culture`, `Announcement` เติม Angle 4 แพลตฟอร์ม, เป้าหมาย, Fit Mode และโครงบรีฟอัตโนมัติใน `New Campaign` และ `Brief & Source` tab
 - [x] **1-Click Japanese Naturalness & Tone Check** (`/api/campaigns/[id]/posts/[platform]/tone-check`): กดตรวจคุณภาพภาษาญี่ปุ่น/ระดับ `敬語`/NG Words/ความเหมาะกับแพลตฟอร์มเฉพาะตอนที่ต้องการ พร้อมคะแนนและปุ่ม `Apply Suggested Fix`
+- [x] **Tone 4E Mood / Intent Selector** (`Educate / Entertain / Empower / Engage`): เลือกโทนอารมณ์/เจตนาหลักของโพสต์เพื่อปรับน้ำเสียงให้เหมาะกับเป้าหมายแคมเปญ
+- [x] **1-Click 3-Hook A/B Generator + `さらに表示` Fold-Line Indicator** (`/api/campaigns/[id]/posts/[platform]/hooks`): สร้างตัวเลือกเปิดเรื่อง 3 สไตล์ในคลิกเดียว พร้อมแถบตรวจความยาวบรรทัดเปิดก่อนถูกตัด `さらに表示 / 続きを読む` (LinkedIn / Instagram / Facebook)
+- [x] **Japan Peak Time Presets (`08:00 / 12:15 / 19:30 JST`) + JP Hashtag Mix Hint**: ปุ่มลัดตั้งเวลาโพสต์ช่วง Peak ของผู้ใช้ญี่ปุ่น (JST) และคำแนะนำสัดส่วนแฮชแท็ก (`Big 1–2 / Mid 2–3 / Brand 1`)
+- [x] **Japanese 景品表示法 (Ad-Law) Compliance Scanner** (0 AI Tokens): ตรวจจับคำโฆษณาเกินจริง/ต้องห้ามตามกฎหมายญี่ปุ่น (เช่น `絶対`, `必ず`, `100%`, `No.1`) ใน `src/lib/security-scanner.ts` และแจ้งเตือนใน `Review Studio` (ไม่บล็อกการ Approve)
 
 ### ยังไม่ได้ทำ `[ ]`
 - [ ] ตั้งค่า Cloudflare R2 Bucket เมื่อใช้พื้นที่เกิน Free Tier 1GB ของ Supabase Storage
