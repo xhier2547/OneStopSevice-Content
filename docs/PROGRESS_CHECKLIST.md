@@ -98,8 +98,9 @@
 - [x] **GitHub Actions 15-Minute Auto-Scheduler** (`.github/workflows/scheduled-publish.yml` calling `/api/scheduler/run` every 15 min)
 - [x] **Team Audit Log** (`src/lib/audit-store.ts`, `supabase/migrations/0005_audit_logs.sql`, `/api/audit-logs`, Connections page table)
 
+- [x] **Team Webhook Notifier Engine** (`src/lib/notifier.ts` supporting Discord & Slack via `NOTIFY_WEBHOOK_URL`)
+
 ### ยังไม่ได้ทำ `[ ]`
-- [ ] **Discord / Slack Webhook Notifications** (เลื่อนไว้สำหรับรอบถัดไป)
 - [ ] ตั้งค่า OAuth App Env Vars (`META_APP_ID`/`SECRET`, `LINKEDIN_CLIENT_ID`/`SECRET`, `X_CLIENT_ID`/`SECRET`) ใน Vercel หากต้องการเปิดใช้ปุ่ม `1-Click OAuth`
 - [ ] ยื่นขอ Meta App Review / LinkedIn Marketing API สำหรับบัญชีบริษัท `alt-design-office.tech` และสลับ `APP_PUBLISH_MODE=live`
 
@@ -141,7 +142,11 @@
 ## Phase 7: Long-Term Vision — Executive ChatGPT Command & Confidentiality Guardrails (แผนระยะยาว / ยังไม่เริ่มพัฒนา)
 
 ### 7.1 ChatGPT / Conversational Intake (สั่งงานผ่าน ChatGPT ได้โดยตรง)
-- [ ] **Custom GPT Actions / MCP Server / Signed Webhook**: เปิด Endpoint ที่ยืนยันตัวตนด้วย API Key / OAuth ให้ผู้บริหารสั่งงานผ่าน ChatGPT (เช่น *"อยากโพสต์เรื่องนี้ ไปหาข้อมูลออนไลน์และเชื่อมกับงานบริษัทให้หน่อย"*) เพื่อสร้างแคมเปญเข้าสู่คิวในระบบอัตโนมัติ
+- [x] **Executive ChatGPT Intake API + OpenAPI 3.1 Schema** (`/api/intake/draft` with Bearer `INTAKE_API_KEY` + NDA guardrail + forced `in_review`, `/api/intake/openapi.json`)
+- [x] **URL-to-Campaign** (`src/lib/url-extractor.ts` with SSRF protection, `/api/campaigns/from-url`, `New Campaign` import bar + query prefill)
+- [x] **AI Weekly Content Planner** (`/api/campaigns/weekly-plan`, `WeeklyPlannerPanel` on Dashboard)
+- [x] **AI Weekly Executive Summary Report** (`/api/analytics/weekly-report`, `WeeklyReportPanel` with Copy/Download Markdown)
+- [x] **Automated Unit Test Suite** (`npm test` via `node --test tests/core-logic.test.ts`)
 
 ### 7.2 Grounded Web Research + Approved Company Knowledge
 - [ ] **Web Research Agent with Source Citations**: ค้นหาข้อมูล/เทรนด์ล่าสุดจากออนไลน์พร้อมแนบลิงก์แหล่งอ้างอิงทุกข้อ เพื่อลดความเสี่ยงข้อมูลผิดพลาด (Hallucination)
@@ -150,4 +155,4 @@
 ### 7.3 Client Confidentiality & Publishable-Only Security Guardrails (ระบบความปลอดภัยข้อมูลลูกค้า & NDA)
 - [x] **Media-Safe Classification (`Approved-for-Media` vs `Internal` vs `NDA / Confidential`)**: บังคับกรองให้ AI Pipeline ดึงได้เฉพาะรายการ `approved_for_media` เท่านั้น (บล็อก `internal` และ `nda_confidential` จาก prompt 100%)
 - [x] **Pre-Publish PII & NDA Leak Scanner** (`src/lib/security-scanner.ts` + `Review Studio`): สแกนข้อความก่อนโพสต์ (0 AI Tokens) เพื่อเตือนอีเมล, เบอร์โทร, URL ภายใน/staging, และชื่อลูกค้า/แท็กติด NDA อัตโนมัติ
-- [ ] **Mandatory Human Approval Gate & Audit Trail**: ทุกคำสั่งที่มาจาก ChatGPT จะถูกบังคับเข้าสถานะ `In Review` เสมอ (ห้าม Auto-Publish โดยไม่มีคนตรวจสอบ) พร้อมส่งแจ้งเตือนทีม Marketing / ผู้เชี่ยวชาญญี่ปุ่น และเก็บ Audit Log ครบวงจร (ผู้สั่ง, แหล่งข้อมูลอ้างอิง, ผู้อนุมัติ, เวลาโพสต์)
+- [x] **Mandatory Human Approval Gate & Audit Trail**: ทุกคำสั่งที่มาจาก ChatGPT จะถูกบังคับเข้าสถานะ `in_review` เสมอ (ห้าม Auto-Publish โดยไม่มีคนตรวจสอบ) พร้อมส่งแจ้งเตือนทีม Marketing / ผู้เชี่ยวชาญญี่ปุ่นผ่าน `src/lib/notifier.ts` และเก็บ Audit Log ครบวงจร

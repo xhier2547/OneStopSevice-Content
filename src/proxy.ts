@@ -12,8 +12,12 @@ export async function proxy(request: NextRequest) {
 
   const { pathname, search } = request.nextUrl;
 
-  // Cron endpoint uses CRON_SECRET bearer auth instead of browser cookies.
-  if (pathname === "/api/scheduler/run") {
+  // Cron and external intake endpoints use Bearer auth instead of browser cookies.
+  if (
+    pathname === "/api/scheduler/run" ||
+    pathname === "/api/intake/draft" ||
+    pathname === "/api/intake/openapi.json"
+  ) {
     return NextResponse.next();
   }
 

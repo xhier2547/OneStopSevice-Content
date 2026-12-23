@@ -13,6 +13,7 @@ import {
   ArrowUp,
   ArrowDown,
   LayoutTemplate,
+  Link2,
 } from "lucide-react";
 import {
   CAMPAIGN_TEMPLATES,
@@ -20,6 +21,7 @@ import {
   type CampaignTemplateId,
 } from "@/lib/campaign-templates";
 import {
+  TONE_4E_MODES,
   TONE_4E_OPTIONS,
   type Tone4EMode,
 } from "@/lib/japanese-marketing";
@@ -138,12 +140,93 @@ export function NewCampaignForm() {
   const [anglesOpen, setAnglesOpen] = useState(false);
   const [previews, setPreviews] = useState<LocalPreview[]>([]);
   const previewsRef = useRef<LocalPreview[]>([]);
+  const [importUrl, setImportUrl] = useState("");
+  const [importingUrl, setImportingUrl] = useState(false);
+  const [importNotice, setImportNotice] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const prefilledRef = useRef(false);
 
   useEffect(() => {
     previewsRef.current = previews;
   }, [previews]);
+
+  useEffect(() => {
+    if (prefilledRef.current) return;
+    prefilledRef.current = true;
+
+    const params = new URLSearchParams(window.location.search);
+    const paramTitle = params.get("title")?.trim() ?? "";
+    const paramBrief = params.get("brief")?.trim() ?? "";
+    const paramGoal = params.get("goal")?.trim() ?? "";
+    const paramTone4E = params.get("tone4E")?.trim().toLowerCase() ?? "";
+    const paramTemplate = params.get("template")?.trim() ?? "";
+
+    const validTone4E = (TONE_4E_MODES as readonly string[]).includes(
+      paramTone4E
+    )
+      ? (paramTone4E as Tone4EMode)
+      : null;
+
+    const matchedTemplate = paramTemplate
+      ? CAMPAIGN_TEMPLATES.find((tpl) => tpl.id === paramTemplate) ?? null
+      : null;
+
+    if (
+      !paramTitle &&
+      !paramBrief &&
+      !paramGoal &&
+      !validTone4E &&
+      !matchedTemplate
+    ) {
+      return;
+    }
+
+    const useEn = locale === "en";
+
+    Promise.resolve().then(() => {
+      if (matchedTemplate) {
+        setSelectedTemplateId(matchedTemplate.id);
+        setFitMode(matchedTemplate.defaultFitMode);
+        setPlatformAngles({
+          linkedin: useEn
+            ? matchedTemplate.platformAngles.linkedin.en
+            : matchedTemplate.platformAngles.linkedin.ja,
+          x: useEn
+            ? matchedTemplate.platformAngles.x.en
+            : matchedTemplate.platformAngles.x.ja,
+          facebook: useEn
+            ? matchedTemplate.platformAngles.facebook.en
+            : matchedTemplate.platformAngles.facebook.ja,
+          instagram: useEn
+            ? matchedTemplate.platformAngles.instagram.en
+            : matchedTemplate.platformAngles.instagram.ja,
+        });
+        setAnglesOpen(true);
+        setCampaignGoal(
+          paramGoal ||
+            (useEn
+              ? matchedTemplate.defaultGoalEn
+              : matchedTemplate.defaultGoalJa)
+        );
+        setRawBriefJp(
+          paramBrief ||
+            (useEn
+              ? matchedTemplate.briefOutlineEn
+              : matchedTemplate.briefOutlineJa)
+        );
+      } else {
+        if (paramGoal) setCampaignGoal(paramGoal);
+        if (paramBrief) setRawBriefJp(paramBrief);
+      }
+
+      if (paramTitle) setTitle(paramTitle);
+      if (validTone4E) setTone4E(validTone4E);
+    });
+  }, [locale]);
 
   useEffect(() => {
     return () => {
@@ -167,8 +250,97 @@ export function NewCampaignForm() {
     setPlatformAngles({ linkedin: "", x: "", facebook: "", instagram: "" });
     setAnglesOpen(false);
     setPreviews([]);
+    setImportUrl("");
+    setImportingUrl(false);
+    setImportNotice(null);
     setError(null);
     setSubmitting(false);
+  }
+
+  async function handleFetchFromUrl() {
+    const trimmed = importUrl.trim();
+    if (!trimmed) {
+      setImportNotice({
+        kind: "error",
+        text: t("URLを入力してください。", "Please enter a URL to import."),
+      });
+      return;
+    }
+
+    setImportNotice(null);
+    setImportingUrl(true);
+    try {
+      const res = await fetch("/api/campaigns/from-url", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          url: trimmed,
+          language: outputLanguage,
+        }),
+      });
+      const json = (await res.json()) as {
+        error?: string;
+        data?: {
+          title?: string;
+          rawBriefJp?: string;
+          campaignGoal?: string;
+          targetUrl?: string;
+          tone4E?: string;
+          aiSource?: "claude" | "local";
+        };
+      };
+
+      if (!res.ok || !json.data) {
+        setImportNotice({
+          kind: "error",
+          text:
+            json.error ??
+            t(
+              "URLからの取得に失敗しました。",
+              "Failed to extract brief from URL."
+            ),
+        });
+        return;
+      }
+
+      const d = json.data;
+      if (d.title) setTitle(d.title);
+      if (d.rawBriefJp) setRawBriefJp(d.rawBriefJp);
+      if (typeof d.campaignGoal === "string" && d.campaignGoal.trim()) {
+        setCampaignGoal(d.campaignGoal);
+      }
+      if (d.targetUrl) setTargetUrl(d.targetUrl);
+      if (
+        d.tone4E &&
+        (TONE_4E_MODES as readonly string[]).includes(d.tone4E)
+      ) {
+        setTone4E(d.tone4E as Tone4EMode);
+      }
+
+      setImportNotice({
+        kind: "success",
+        text:
+          d.aiSource === "claude"
+            ? t(
+                "AIでブリーフを要約・自動入力しました。",
+                "Brief distilled with AI and populated below."
+              )
+            : t(
+                "ページ情報を取得して自動入力しました。",
+                "Page content extracted and populated below."
+              ),
+      });
+    } catch {
+      setImportNotice({
+        kind: "error",
+        text: t(
+          "ネットワークエラーが発生しました。",
+          "Network error while fetching URL."
+        ),
+      });
+    } finally {
+      setImportingUrl(false);
+    }
   }
 
   function handleAddFiles(fileList: FileList | null) {
@@ -476,6 +648,51 @@ export function NewCampaignForm() {
             <h2 className="text-base font-semibold text-zinc-900">
               {t("1. Content Brief（日本語原稿）", "1. Content Brief")}
             </h2>
+
+            <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3 space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-700">
+                <Link2 className="w-3.5 h-3.5 text-zinc-500" />
+                <span>
+                  {t("URLから自動入力", "Import from URL")}
+                </span>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="url"
+                  value={importUrl}
+                  onChange={(e) => setImportUrl(e.target.value)}
+                  placeholder="https://example.com/blog/article"
+                  className="flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900"
+                />
+                <button
+                  type="button"
+                  onClick={handleFetchFromUrl}
+                  disabled={importingUrl}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-zinc-900 bg-zinc-900 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-60 transition-colors cursor-pointer shrink-0"
+                >
+                  {importingUrl ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      {t("取得中...", "Fetching...")}
+                    </>
+                  ) : (
+                    t("Fetch Brief", "Fetch Brief")
+                  )}
+                </button>
+              </div>
+              {importNotice && (
+                <p
+                  className={cn(
+                    "text-[11px]",
+                    importNotice.kind === "error"
+                      ? "text-red-600"
+                      : "text-emerald-700"
+                  )}
+                >
+                  {importNotice.text}
+                </p>
+              )}
+            </div>
 
             <div>
               <label className="block text-xs font-medium text-zinc-700 mb-1.5">
