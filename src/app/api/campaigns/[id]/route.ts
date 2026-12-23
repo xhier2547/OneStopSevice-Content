@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { OUTPUT_LANGUAGES } from "@/types/domain";
 import { getBrandGuidelines } from "@/lib/brand-store";
+import { getApprovedKnowledgeContext } from "@/lib/knowledge-store";
 import {
   deleteCampaignById,
   getCampaignById,
@@ -85,7 +86,10 @@ export async function PATCH(
       ? enabledPlatforms
       : updated.platformPosts.map((p) => p.platform);
 
-  const { data: guidelines } = await getBrandGuidelines();
+  const [{ data: guidelines }, approvedKnowledge] = await Promise.all([
+    getBrandGuidelines(),
+    getApprovedKnowledgeContext(),
+  ]);
   const copyResult = await generatePlatformCopies({
     title: updated.campaign.title,
     rawBriefJp: updated.campaign.rawBriefJp,
@@ -95,6 +99,7 @@ export async function PATCH(
     guidelines,
     outputLanguage: updated.campaign.outputLanguage ?? "auto",
     platformAngles: updated.campaign.platformAngles,
+    approvedKnowledge,
     imageDescriptions: updated.mediaAssets
       .map((a) => a.aiDescriptionJp)
       .filter((d): d is string => Boolean(d)),

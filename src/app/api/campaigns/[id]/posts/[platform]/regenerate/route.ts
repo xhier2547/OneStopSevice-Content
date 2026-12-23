@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { PLATFORMS, type Platform } from "@/types/domain";
 import { getBrandGuidelines } from "@/lib/brand-store";
+import { getApprovedKnowledgeContext } from "@/lib/knowledge-store";
 import { getCampaignById, updatePlatformPost } from "@/lib/campaign-store";
 import { generatePlatformCopies } from "@/lib/ai/gemini";
 
@@ -34,7 +35,10 @@ export async function POST(
     return NextResponse.json({ error: "Campaign not found" }, { status: 404 });
   }
 
-  const { data: guidelines } = await getBrandGuidelines();
+  const [{ data: guidelines }, approvedKnowledge] = await Promise.all([
+    getBrandGuidelines(),
+    getApprovedKnowledgeContext(),
+  ]);
   const targetPlatform = platform as Platform;
   const copyResult = await generatePlatformCopies({
     title: bundle.campaign.title,
@@ -45,6 +49,7 @@ export async function POST(
     guidelines,
     outputLanguage: bundle.campaign.outputLanguage ?? "auto",
     platformAngles: bundle.campaign.platformAngles,
+    approvedKnowledge,
     imageDescriptions: bundle.mediaAssets
       .map((a) => a.aiDescriptionJp)
       .filter((d): d is string => Boolean(d)),

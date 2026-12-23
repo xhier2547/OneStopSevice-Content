@@ -13,6 +13,7 @@ import {
   type PlatformPost,
 } from "@/types/domain";
 import { getBrandGuidelines } from "@/lib/brand-store";
+import { getApprovedKnowledgeContext } from "@/lib/knowledge-store";
 import { listCampaigns, saveCampaignBundle } from "@/lib/campaign-store";
 import { getImageMetadata, processImageVariant } from "@/lib/media-processor";
 import { processVideoVariant } from "@/lib/video-processor";
@@ -177,7 +178,10 @@ export async function POST(request: Request) {
 
   const now = new Date().toISOString();
   const campaignId = randomUUID();
-  const { data: guidelines } = await getBrandGuidelines();
+  const [{ data: guidelines }, approvedKnowledge] = await Promise.all([
+    getBrandGuidelines(),
+    getApprovedKnowledgeContext(),
+  ]);
 
   const mediaAssets: MediaAsset[] = [];
   const rawBuffers: { asset: MediaAsset; buffer: Buffer; ext: string }[] = [];
@@ -251,6 +255,7 @@ export async function POST(request: Request) {
     guidelines,
     outputLanguage,
     platformAngles,
+    approvedKnowledge,
     imageDescriptions: isVideoCampaign
       ? ["ショート動画 / リール素材"]
       : mediaAssets

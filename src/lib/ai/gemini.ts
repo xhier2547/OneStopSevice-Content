@@ -477,6 +477,7 @@ export async function generatePlatformCopies(params: {
   customInstruction?: string;
   outputLanguage?: OutputLanguage;
   platformAngles?: Partial<Record<Platform, string>>;
+  approvedKnowledge?: string[];
 }): Promise<{
   results: Record<Platform, { captionJp: string; hashtags: string[] }>;
   aiSource: AiSource;
@@ -532,6 +533,13 @@ export async function generatePlatformCopies(params: {
     })
     .join("\n\n");
 
+  const knowledgeBlock =
+    params.approvedKnowledge && params.approvedKnowledge.length > 0
+      ? `\n\nApproved Company & Japanese Knowledge (public/media-safe only):\n${params.approvedKnowledge
+          .map((line) => `- ${line}`)
+          .join("\n")}`
+      : "";
+
   const prompt = `You are a senior social media copywriter for "${g.brandName}".
 Adapt the brief below into clean, engaging, ready-to-publish posts in **${targetLanguageName}** for each platform.
 
@@ -542,7 +550,7 @@ Core tone guidelines:
 ${g.coreToneRulesJp}
 
 Forbidden NG words (never use):
-${g.ngWords.join(", ") || "None"}
+${g.ngWords.join(", ") || "None"}${knowledgeBlock}
 
 Campaign details:
 - Title: ${params.title}

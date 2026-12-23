@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   PlusSquare,
   SlidersHorizontal,
+  BookMarked,
   PlugZap,
   Radio,
   ShieldCheck,
@@ -51,6 +52,14 @@ const NAV_ITEMS = [
     subJa: "トーン・NG語",
     subEn: "Tone & NG Words",
     icon: SlidersHorizontal,
+  },
+  {
+    href: "/knowledge",
+    labelEn: "Knowledge Base",
+    labelJa: "ナレッジ管理",
+    subJa: "辞書・NDA分類",
+    subEn: "Glossary & NDA",
+    icon: BookMarked,
   },
   {
     href: "/sandbox",

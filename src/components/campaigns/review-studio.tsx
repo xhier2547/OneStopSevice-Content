@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -23,6 +23,7 @@ import {
   BookOpenCheck,
   GitCompare,
   MessageSquareText,
+  ShieldAlert,
 } from "lucide-react";
 import { SocialFeedMockup } from "@/components/campaigns/social-feed-mockup";
 import {
@@ -44,6 +45,7 @@ import { cn } from "@/lib/utils";
 import { useLanguage } from "@/components/i18n/language-provider";
 import { CAMPAIGN_TEMPLATES } from "@/lib/campaign-templates";
 import type { ToneCheckResult } from "@/lib/ai/claude";
+import { scanCaptionForLeaks } from "@/lib/security-scanner";
 import type { SafeSocialConnection } from "@/lib/publish-store";
 
 export interface MediaAssetWithUrl extends MediaAsset {
@@ -107,6 +109,26 @@ export function ReviewStudio({
   const [savingNotes, setSavingNotes] = useState(false);
   const [checkingTone, setCheckingTone] = useState(false);
   const [toneResult, setToneResult] = useState<ToneCheckResult | null>(null);
+  const [ndaTerms, setNdaTerms] = useState<string[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    async function loadNdaTerms() {
+      try {
+        const res = await fetch("/api/knowledge", { cache: "no-store" });
+        if (!res.ok || !active) return;
+        const json = await res.json();
+        if (!active) return;
+        setNdaTerms(Array.isArray(json.ndaTerms) ? json.ndaTerms : []);
+      } catch {
+        // Keep empty NDA terms if endpoint fails
+      }
+    }
+    loadNdaTerms();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [activePlatform, setActivePlatform] = useState<Platform>(
     initialPlatform ?? "linkedin"
@@ -166,6 +188,13 @@ export function ReviewStudio({
   const matchedNgWords = useMemo(
     () => findNgWords(fullTextForCheck, DEFAULT_BRAND_GUIDELINES.ngWords),
     [fullTextForCheck]
+  );
+  const securityFindings = useMemo(
+    () => scanCaptionForLeaks(fullTextForCheck, ndaTerms),
+    [fullTextForCheck, ndaTerms]
+  );
+  const hasBlockingSecurityIssue = securityFindings.some(
+    (f) => f.type === "nda_term" || f.type === "internal_url"
   );
 
   const isVideoCampaign = initialData.campaign.postType === "video";
@@ -1595,6 +1624,35 @@ export function ReviewStudio({
             </div>
           )}
 
+          {/* Pre-Publish PII & NDA Security Scanner Alert */}
+          {securityFindings.length > 0 && (
+            <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2.5 text-xs text-red-900 space-y-1.5">
+              <div className="flex items-center gap-1.5 font-semibold">
+                <ShieldAlert className="w-4 h-4 shrink-0 text-red-700" />
+                {t(
+                  "機密情報・個人情報 (PII / NDA) の可能性を検出しました",
+                  "Pre-Publish PII / NDA Leak Warning"
+                )}
+              </div>
+              <ul className="space-y-0.5 text-[11px] list-disc list-inside">
+                {securityFindings.map((finding, idx) => (
+                  <li key={`${finding.type}-${idx}`}>
+                    <span className="font-semibold">{finding.label}:</span>{" "}
+                    <span className="font-mono">{finding.value}</span>
+                  </li>
+                ))}
+              </ul>
+              {hasBlockingSecurityIssue && (
+                <p className="text-[11px] font-medium text-red-800">
+                  {t(
+                    "NDA機密ワードまたは社内URLが含まれています。公開前に必ず修正してください。",
+                    "NDA term or internal URL detected — remove before publishing."
+                  )}
+                </p>
+              )}
+            </div>
+          )}
+
           {/* Hashtags */}
           <div className="space-y-2">
             <span className="text-xs font-medium text-zinc-700">Hashtags</span>
@@ -1737,14 +1795,14 @@ export function ReviewStudio({
               </button>
               <button
                 type="button"
-                disabled={savingPost || publishing}
+                disabled={savingPost || publishing || hasBlockingSecurityIssue}
                 onClick={() =>
                   savePost({
                     publishStatus: "approved",
                     approvedAt: new Date().toISOString(),
                   })
                 }
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-xs font-medium text-white hover:bg-emerald-700 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 Approve
@@ -1752,7 +1810,7 @@ export function ReviewStudio({
               {currentPost.publishStatus === "failed" ? (
                 <button
                   type="button"
-                  disabled={publishing || savingPost}
+                  disabled={publishing || savingPost || hasBlockingSecurityIssue}
                   onClick={() =>
                     handlePublish(false, isRealLiveConnected ? "live" : "dry_run")
                   }
@@ -1769,7 +1827,7 @@ export function ReviewStudio({
                 <>
                   <button
                     type="button"
-                    disabled={publishing || savingPost}
+                    disabled={publishing || savingPost || hasBlockingSecurityIssue}
                     onClick={() => handlePublish(false, "live")}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#1877F2] text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60 cursor-pointer"
                   >

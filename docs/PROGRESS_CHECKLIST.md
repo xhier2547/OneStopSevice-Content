@@ -116,9 +116,8 @@
 ## Phase 6: Future Roadmap — Knowledge Base & Automated Creative Studio (วางแผนไว้ล่วงหน้า / ยังไม่ได้เริ่มทำ)
 
 ### 6.1 Marketing & Japanese Knowledge Base (คลังความรู้ฝั่ง Marketing & ภาษาญี่ปุ่น)
-- [ ] **Glossary & Japanese Style Dictionary**: คลังคำศัพท์เฉพาะของบริษัท, การสะกดคาตาคานะ/คันจิมาตรฐาน, และตัวอย่างประโยค/ระดับ `敬語` ที่ผ่านการตรวจจากผู้เชี่ยวชาญภาษาญี่ปุ่น
-- [ ] **Marketing Playbook, Personas & Winning Hooks / CTA Library**: เก็บกลุ่มเป้าหมาย, Pain Points, จุดขายของ `alt-design-office.tech`, และคลังเปิดหัว/ปิดท้ายโพสต์ที่ทำผลงานได้ดี
-- [ ] **Auto-RAG Context Injection**: ค้นหาและดึงเฉพาะข้อมูลจาก Knowledge Base ที่เกี่ยวข้องกับบรีฟมาเสริมให้ AI อัตโนมัติก่อนเจนโพสต์ (คุมขนาด prompt ไม่ให้เปลือง Token)
+- [x] **Glossary & Japanese Style Dictionary + Marketing Playbook Foundation (`/knowledge`)**: หน้าจัดการคลังความรู้ (`src/app/knowledge/page.tsx`, `src/lib/knowledge-store.ts`, `supabase/migrations/0004_knowledge_base.sql`) แยกหมวด `Marketing Playbook`, `JP Glossary`, `Case Study`, `Client NDA`
+- [ ] **Auto-RAG Context Injection (Vector Search)**: ค้นหาเชิงความหมาย (Embeddings) เพื่อดึงเฉพาะส่วนที่เกี่ยวข้องกับบรีฟมาเสริมให้ AI อัตโนมัติเมื่อคลังความรู้มีขนาดใหญ่ (ตอนนี้ดึงรายการ `Approved-for-Media` ล่าสุดสูงสุด 6 รายการอัตโนมัติแล้ว)
 
 ### 6.2 Automated Image Layout & Design Composition (ระบบอัตโนมัติในการจัดวางรูป)
 - [ ] **Auto-Layout & Carousel Cover Generator**: จัดวางรูปภาพอัตโนมัติแบบ Collage / Before-After / Title Card พร้อมโลโก้, สีแบรนด์, และ Safe-Zone ไม่ให้ข้อความทับจุดโฟกัส (`focalX, focalY`)
@@ -141,6 +140,6 @@
 - [ ] **Approved Case Study & Service Grounding**: เชื่อมข้อมูลบริการและผลงานที่บริษัทอนุญาตให้เผยแพร่ได้เท่านั้น มาผสานกับข้อมูลที่ค้นพบ
 
 ### 7.3 Client Confidentiality & Publishable-Only Security Guardrails (ระบบความปลอดภัยข้อมูลลูกค้า & NDA)
-- [ ] **Media-Safe Classification (`Public / Approved-for-Media` vs `Internal` vs `NDA / Confidential`)**: ติดป้ายกำกับระดับความลับให้ทุกเอกสาร/เคสลูกค้า/รูปภาพ โดยจำกัดให้ AI Pipeline ดึงได้เฉพาะรายการที่เป็น `Approved-for-Media` เท่านั้น
-- [ ] **Pre-Publish PII & NDA Leak Scanner**: สแกนข้อความและภาพก่อนอนุมัติเพื่อบล็อกชื่อลูกค้าติด NDA, อีเมล/เบอร์โทร, ตัวเลขความลับทางการค้า, URL ภายใน และข้อมูลอ่อนไหวโดยอัตโนมัติ
+- [x] **Media-Safe Classification (`Approved-for-Media` vs `Internal` vs `NDA / Confidential`)**: บังคับกรองให้ AI Pipeline ดึงได้เฉพาะรายการ `approved_for_media` เท่านั้น (บล็อก `internal` และ `nda_confidential` จาก prompt 100%)
+- [x] **Pre-Publish PII & NDA Leak Scanner** (`src/lib/security-scanner.ts` + `Review Studio`): สแกนข้อความก่อนโพสต์ (0 AI Tokens) เพื่อเตือนอีเมล, เบอร์โทร, URL ภายใน/staging, และชื่อลูกค้า/แท็กติด NDA อัตโนมัติ
 - [ ] **Mandatory Human Approval Gate & Audit Trail**: ทุกคำสั่งที่มาจาก ChatGPT จะถูกบังคับเข้าสถานะ `In Review` เสมอ (ห้าม Auto-Publish โดยไม่มีคนตรวจสอบ) พร้อมส่งแจ้งเตือนทีม Marketing / ผู้เชี่ยวชาญญี่ปุ่น และเก็บ Audit Log ครบวงจร (ผู้สั่ง, แหล่งข้อมูลอ้างอิง, ผู้อนุมัติ, เวลาโพสต์)
