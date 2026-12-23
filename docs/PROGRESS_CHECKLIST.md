@@ -110,3 +110,21 @@
 - [ ] เพิ่ม Auto-Subtitle / Caption Burn-in และ Video Thumbnail Picker ด้วย AI + FFmpeg
 - [ ] อัปโหลดวิดีโอแบบ Multipart/Chunked ขึ้น Live Social API (X Media Upload, LinkedIn Videos API, IG Reels)
 - [ ] เพิ่มสิทธิ์ `read_insights` บน Facebook Page Token หากต้องการดู Impressions / Link Clicks เพิ่มเติม
+
+---
+
+## Phase 6: Future Roadmap — Knowledge Base & Automated Creative Studio (วางแผนไว้ล่วงหน้า / ยังไม่ได้เริ่มทำ)
+
+### 6.1 Marketing & Japanese Knowledge Base (คลังความรู้ฝั่ง Marketing & ภาษาญี่ปุ่น)
+- [ ] **Glossary & Japanese Style Dictionary**: คลังคำศัพท์เฉพาะของบริษัท, การสะกดคาตาคานะ/คันจิมาตรฐาน, และตัวอย่างประโยค/ระดับ `敬語` ที่ผ่านการตรวจจากผู้เชี่ยวชาญภาษาญี่ปุ่น
+- [ ] **Marketing Playbook, Personas & Winning Hooks / CTA Library**: เก็บกลุ่มเป้าหมาย, Pain Points, จุดขายของ `alt-design-office.tech`, และคลังเปิดหัว/ปิดท้ายโพสต์ที่ทำผลงานได้ดี
+- [ ] **Auto-RAG Context Injection**: ค้นหาและดึงเฉพาะข้อมูลจาก Knowledge Base ที่เกี่ยวข้องกับบรีฟมาเสริมให้ AI อัตโนมัติก่อนเจนโพสต์ (คุมขนาด prompt ไม่ให้เปลือง Token)
+
+### 6.2 Automated Image Layout & Design Composition (ระบบอัตโนมัติในการจัดวางรูป)
+- [ ] **Auto-Layout & Carousel Cover Generator**: จัดวางรูปภาพอัตโนมัติแบบ Collage / Before-After / Title Card พร้อมโลโก้, สีแบรนด์, และ Safe-Zone ไม่ให้ข้อความทับจุดโฟกัส (`focalX, focalY`)
+- [ ] **Brand Template Automation (Canva Autofill / Figma API)**: ส่งข้อความและรูปภาพไปเติมลงเทมเพลตสไลด์ Carousel ตามเลย์เอาต์ของทีมดีไซน์อัตโนมัติ
+
+### 6.3 Automated Video & AI Video Generation Pipeline (ทำคลิป & แจกจ่ายให้ AI สร้างวิดีโออัตโนมัติ)
+- [ ] **Auto Slideshow / Motion Reels Generator**: เปลี่ยนชุดรูปภาพ + บรีฟ เป็นคลิปสั้น 9:16 พร้อม Motion, เพลงประกอบ (BGM), และซับไตเติลภาษาญี่ปุ่นอัตโนมัติ
+- [ ] **AI Video Generation Orchestrator**: แตกบรีฟเป็น Storyboard / Video Prompt แล้วแจกจ่ายไปยัง AI Video APIs (เช่น Veo / Kling / Runway) เพื่อสร้างคลิปสื่อประกอบโพสต์อัตโนมัติ
+- [ ] **Dedicated Video Render Worker & Live Video Distribution**: รัน FFmpeg / Video Queue บน Cloud Run หรือ VPS แยกจาก Vercel Serverless และอัปโหลดวิดีโอขึ้น Live APIs ทั้ง 4 แพลตฟอร์มอัตโนมัติ
