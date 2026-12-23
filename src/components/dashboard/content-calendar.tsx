@@ -31,10 +31,13 @@ export interface CalendarCampaignItem {
 
 interface CalendarPill {
   key: string;
+  campaignId: string;
   href: string;
   label: string;
   shortLabel: string;
   timeLabel?: string;
+  scheduledAt?: string;
+  publishStatus?: PublishStatus;
   styleClass: string;
   platform: Platform | "draft";
 }
@@ -60,12 +63,25 @@ function toDateKey(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
-export function ContentCalendar({ items }: { items: CalendarCampaignItem[] }) {
+export function ContentCalendar({
+  items,
+  onReschedule,
+}: {
+  items: CalendarCampaignItem[];
+  onReschedule?: (
+    campaignId: string,
+    platform: Platform,
+    newScheduledAtIso: string
+  ) => Promise<boolean>;
+}) {
   const { locale, t } = useLanguage();
   const today = useMemo(() => new Date(), []);
   const [viewYear, setViewYear] = useState(today.getFullYear());
   const [viewMonth, setViewMonth] = useState(today.getMonth());
   const [platformFilter, setPlatformFilter] = useState<Platform | "all">("all");
+  const [dragOverDateKey, setDragOverDateKey] = useState<string | null>(null);
+  const [reschedulingKey, setReschedulingKey] = useState<string | null>(null);
+  const [calendarNote, setCalendarNote] = useState<string | null>(null);
 
   const todayKey = toDateKey(today);
 
@@ -128,10 +144,13 @@ export function ContentCalendar({ items }: { items: CalendarCampaignItem[] }) {
 
           pushPill(dateKey, {
             key: `${item.id}-${post.platform}`,
+            campaignId: item.id,
             href: `/campaigns/${item.id}?platform=${post.platform}`,
             label: item.title,
             shortLabel: spec.shortLabel,
             timeLabel,
+            scheduledAt: post.scheduledAt ?? undefined,
+            publishStatus: post.publishStatus,
             styleClass: PLATFORM_PILL_STYLE[post.platform],
             platform: post.platform,
           });
@@ -141,6 +160,7 @@ export function ContentCalendar({ items }: { items: CalendarCampaignItem[] }) {
         if (Number.isNaN(dt.getTime())) continue;
         pushPill(toDateKey(dt), {
           key: `${item.id}-draft`,
+          campaignId: item.id,
           href: `/campaigns/${item.id}`,
           label: item.title,
           shortLabel: t("下書き/確認中", "Draft / Review"),
@@ -177,11 +197,68 @@ export function ContentCalendar({ items }: { items: CalendarCampaignItem[] }) {
     setViewMonth(today.getMonth());
   }
 
+  async function handleDropOnDate(
+    e: React.DragEvent<HTMLDivElement>,
+    targetDateKey: string
+  ) {
+    e.preventDefault();
+    setDragOverDateKey(null);
+    if (!onReschedule) return;
+
+    const raw = e.dataTransfer.getData("application/json");
+    if (!raw) return;
+
+    let payload: {
+      campaignId?: string;
+      platform?: Platform;
+      scheduledAt?: string;
+    };
+    try {
+      payload = JSON.parse(raw);
+    } catch {
+      return;
+    }
+
+    if (!payload.campaignId || !payload.platform || !payload.scheduledAt) return;
+
+    const origDate = new Date(payload.scheduledAt);
+    const origHour = Number.isNaN(origDate.getTime()) ? 9 : origDate.getHours();
+    const origMin = Number.isNaN(origDate.getTime()) ? 0 : origDate.getMinutes();
+
+    const [y, m, d] = targetDateKey.split("-").map(Number);
+    if (!y || !m || !d) return;
+
+    const nextDate = new Date(y, m - 1, d, origHour, origMin, 0);
+    if (toDateKey(origDate) === targetDateKey) return;
+
+    const pillKey = `${payload.campaignId}-${payload.platform}`;
+    setReschedulingKey(pillKey);
+    setCalendarNote(null);
+
+    const ok = await onReschedule(
+      payload.campaignId,
+      payload.platform,
+      nextDate.toISOString()
+    );
+    setReschedulingKey(null);
+    setCalendarNote(
+      ok
+        ? t(
+            `予定日を ${targetDateKey} に変更しました。`,
+            `Rescheduled to ${targetDateKey}.`
+          )
+        : t(
+            "予定日の変更に失敗しました。",
+            "Failed to reschedule post."
+          )
+    );
+  }
+
   return (
     <div className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
       {/* Toolbar */}
       <div className="px-4 py-3 border-b border-zinc-200 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between bg-zinc-50/70">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={goPrevMonth}
@@ -210,6 +287,15 @@ export function ContentCalendar({ items }: { items: CalendarCampaignItem[] }) {
           >
             {t("今月", "Today")}
           </button>
+          {onReschedule && (
+            <span className="ml-1 text-[11px] text-zinc-400">
+              {calendarNote ??
+                t(
+                  "予約投稿はドラッグ＆ドロップで日付変更できます",
+                  "Drag scheduled posts to reschedule"
+                )}
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -271,9 +357,24 @@ export function ContentCalendar({ items }: { items: CalendarCampaignItem[] }) {
           return (
             <div
               key={cell.dateKey}
+              onDragOver={(e) => {
+                if (!onReschedule) return;
+                e.preventDefault();
+                if (dragOverDateKey !== cell.dateKey) {
+                  setDragOverDateKey(cell.dateKey);
+                }
+              }}
+              onDragLeave={() => {
+                if (dragOverDateKey === cell.dateKey) {
+                  setDragOverDateKey(null);
+                }
+              }}
+              onDrop={(e) => handleDropOnDate(e, cell.dateKey)}
               className={cn(
-                "min-h-[104px] p-1.5 flex flex-col gap-1",
-                !cell.inMonth && "bg-zinc-50/60"
+                "min-h-[104px] p-1.5 flex flex-col gap-1 transition-colors",
+                !cell.inMonth && "bg-zinc-50/60",
+                dragOverDateKey === cell.dateKey &&
+                  "bg-indigo-50 ring-2 ring-inset ring-indigo-300"
               )}
             >
               <div className="flex items-center justify-end">
@@ -292,27 +393,48 @@ export function ContentCalendar({ items }: { items: CalendarCampaignItem[] }) {
               </div>
 
               <div className="space-y-1">
-                {pills.map((pill) => (
-                  <Link
-                    key={pill.key}
-                    href={pill.href}
-                    className={cn(
-                      "block rounded-md border px-1.5 py-1 text-[10px] leading-tight transition-colors",
-                      pill.styleClass
-                    )}
-                    title={`${pill.shortLabel} ${pill.timeLabel ?? ""} ${pill.label}`}
-                  >
-                    <div className="flex items-center justify-between gap-1 font-semibold">
-                      <span>{pill.shortLabel}</span>
-                      {pill.timeLabel && (
-                        <span className="font-mono opacity-80">
-                          {pill.timeLabel}
-                        </span>
+                {pills.map((pill) => {
+                  const canDrag =
+                    Boolean(onReschedule) &&
+                    pill.platform !== "draft" &&
+                    pill.publishStatus !== "published";
+                  return (
+                    <Link
+                      key={pill.key}
+                      href={pill.href}
+                      draggable={canDrag}
+                      onDragStart={(e) => {
+                        if (!canDrag) return;
+                        e.dataTransfer.setData(
+                          "application/json",
+                          JSON.stringify({
+                            campaignId: pill.campaignId,
+                            platform: pill.platform,
+                            scheduledAt: pill.scheduledAt,
+                          })
+                        );
+                        e.dataTransfer.effectAllowed = "move";
+                      }}
+                      className={cn(
+                        "block rounded-md border px-1.5 py-1 text-[10px] leading-tight transition-colors",
+                        pill.styleClass,
+                        canDrag && "cursor-grab active:cursor-grabbing",
+                        reschedulingKey === pill.key && "opacity-50"
                       )}
-                    </div>
-                    <div className="truncate opacity-90">{pill.label}</div>
-                  </Link>
-                ))}
+                      title={`${pill.shortLabel} ${pill.timeLabel ?? ""} ${pill.label}`}
+                    >
+                      <div className="flex items-center justify-between gap-1 font-semibold">
+                        <span>{pill.shortLabel}</span>
+                        {pill.timeLabel && (
+                          <span className="font-mono opacity-80">
+                            {pill.timeLabel}
+                          </span>
+                        )}
+                      </div>
+                      <div className="truncate opacity-90">{pill.label}</div>
+                    </Link>
+                  );
+                })}
               </div>
             </div>
           );

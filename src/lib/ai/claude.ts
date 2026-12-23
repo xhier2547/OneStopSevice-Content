@@ -1,4 +1,4 @@
-import type { Platform } from "@/types/domain";
+import type { BrandGuidelines, Platform } from "@/types/domain";
 
 export const DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-6";
 const ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages";
@@ -161,4 +161,112 @@ export async function generatePlatformCopiesWithClaude(params: {
   return JSON.parse(extractJsonObject(text)) as Partial<
     Record<Platform, { captionJp: string; hashtags: string[] }>
   >;
+}
+
+export interface ToneCheckResult {
+  score: number;
+  summary: string;
+  issues: string[];
+  improvedCaption: string;
+  aiSource: "claude" | "local";
+}
+
+export async function checkCopyQualityWithClaude(params: {
+  platform: Platform;
+  caption: string;
+  guidelines: BrandGuidelines;
+}): Promise<ToneCheckResult> {
+  const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error("ANTHROPIC_API_KEY is not configured.");
+  }
+
+  const rule = params.guidelines.platformRules[params.platform];
+  const prompt = `Review this ${rule.label} social media caption for "${params.guidelines.brandName}".
+
+Brand core tone rules:
+${params.guidelines.coreToneRulesJp}
+
+Platform-specific rules:
+- Platform: ${rule.label} (${params.platform})
+- Target politeness / keigo level: ${rule.politenessLevel}
+- Structure & tone guidance: ${rule.toneInstructionsJp}
+- CTA rule: ${rule.ctaRuleJp}
+
+Forbidden NG words:
+${params.guidelines.ngWords.join(", ") || "None"}
+
+Caption to review:
+"""
+${params.caption}
+"""
+
+Evaluate:
+1. Naturalness (especially for Japanese: avoid stiff/translated 翻訳調 phrasing, ensure natural flow).
+2. Keigo / politeness consistency matching the platform rule.
+3. NG words or exaggerated claims.
+4. Platform formatting fit (X <= 280 weighted chars, LinkedIn/IG strong hook before "See more", no raw clickable URL in IG caption, no raw Markdown syntax like ### or **).
+
+IMPORTANT: Keep "summary", "issues", and "improvedCaption" in the SAME language as the caption being reviewed (do not switch languages). If the caption is already great, return an empty issues array and keep improvedCaption identical to the input.
+
+Return ONLY valid JSON matching:
+{"score": 0, "summary": "1-sentence verdict", "issues": ["specific issue 1"], "improvedCaption": "full polished plain-text caption"}`;
+
+  const res = await fetch(ANTHROPIC_API_URL, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-api-key": apiKey,
+      "anthropic-version": ANTHROPIC_VERSION,
+    },
+    body: JSON.stringify({
+      model: getClaudeModel(),
+      max_tokens: 2048,
+      output_config: { effort: "low" },
+      system:
+        "You are a senior Japanese & multilingual brand editor. Respond with ONLY a valid JSON object (no markdown fences, no commentary).",
+      messages: [
+        {
+          role: "user",
+          content: prompt,
+        },
+      ],
+    }),
+  });
+
+  const json = (await res.json()) as AnthropicResponse;
+  if (!res.ok) {
+    throw new Error(
+      `Claude Tone Check error (${res.status}): ${json.error?.message ?? "Unknown error"}`
+    );
+  }
+
+  const text = json.content?.find((c) => c.type === "text")?.text ?? "{}";
+  const parsed = JSON.parse(extractJsonObject(text)) as {
+    score?: number;
+    summary?: string;
+    issues?: unknown;
+    improvedCaption?: string;
+  };
+
+  const scoreNum = Number(parsed.score);
+  const clampedScore = Number.isFinite(scoreNum)
+    ? Math.max(0, Math.min(100, Math.round(scoreNum)))
+    : 80;
+
+  return {
+    score: clampedScore,
+    summary: parsed.summary?.trim() || "Review complete.",
+    issues: Array.isArray(parsed.issues)
+      ? parsed.issues
+          .map((item) => String(item).trim())
+          .filter(Boolean)
+          .slice(0, 6)
+      : [],
+    improvedCaption:
+      typeof parsed.improvedCaption === "string" && parsed.improvedCaption.trim()
+        ? parsed.improvedCaption.trim()
+        : params.caption.trim(),
+    aiSource: "claude",
+  };
 }

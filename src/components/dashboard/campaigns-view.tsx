@@ -16,6 +16,7 @@ import {
   ContentCalendar,
   type CalendarCampaignItem,
 } from "@/components/dashboard/content-calendar";
+import type { Platform } from "@/types/domain";
 import { cn } from "@/lib/utils";
 import { useLanguage } from "@/components/i18n/language-provider";
 
@@ -79,6 +80,54 @@ export function CampaignsView({
     }
   }
 
+  async function handleReschedule(
+    campaignId: string,
+    platform: Platform,
+    newScheduledAtIso: string
+  ): Promise<boolean> {
+    const previous = items;
+    setItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== campaignId) return item;
+        return {
+          ...item,
+          posts: item.posts.map((p) => {
+            if (p.platform !== platform) return p;
+            return {
+              ...p,
+              scheduledAt: newScheduledAtIso,
+              publishStatus:
+                p.publishStatus === "published" ? "published" : "scheduled",
+            };
+          }),
+        };
+      })
+    );
+
+    try {
+      const res = await fetch(
+        `/api/campaigns/${campaignId}/posts/${platform}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            scheduledAt: newScheduledAtIso,
+            publishStatus: "scheduled",
+          }),
+        }
+      );
+      if (!res.ok) {
+        setItems(previous);
+        return false;
+      }
+      router.refresh();
+      return true;
+    } catch {
+      setItems(previous);
+      return false;
+    }
+  }
+
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -127,7 +176,7 @@ export function CampaignsView({
       </div>
 
       {view === "calendar" ? (
-        <ContentCalendar items={items} />
+        <ContentCalendar items={items} onReschedule={handleReschedule} />
       ) : items.length === 0 ? (
         <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-8 text-center space-y-3">
           <p className="text-sm font-medium text-zinc-800">

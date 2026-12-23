@@ -47,10 +47,10 @@
 - [x] **Per-Platform Context / Angle Override**: กำหนดมุมเล่าเรื่องเฉพาะแพลตฟอร์มรายแคมเปญได้ในหน้า `New Campaign` และแท็บ `Brief & Source` ของ `Review Studio` (ยังคง Mood & Tone กลางเดียวกัน)
 - [x] **Brand Learning Loop**: ปุ่ม `Save as Brand Example` (`Review Studio`) และ `Learn Style` (`Dashboard`) เพิ่มโพสต์จริงเข้า `examplePosts` ของ `Brand Voice` และฉีด Few-Shot Examples เข้า prompt ของ Claude/Gemini อัตโนมัติ
 - [x] **Campaign Templates / Content Pillars** (`src/lib/campaign-templates.ts`): แม่แบบ `制作実績 (Case Study)`, `UI/UX Tips`, `Team Culture`, `Announcement` เติม Angle 4 แพลตฟอร์ม, เป้าหมาย, Fit Mode และโครงบรีฟอัตโนมัติใน `New Campaign` และ `Brief & Source` tab
+- [x] **1-Click Japanese Naturalness & Tone Check** (`/api/campaigns/[id]/posts/[platform]/tone-check`): กดตรวจคุณภาพภาษาญี่ปุ่น/ระดับ `敬語`/NG Words/ความเหมาะกับแพลตฟอร์มเฉพาะตอนที่ต้องการ พร้อมคะแนนและปุ่ม `Apply Suggested Fix`
 
 ### ยังไม่ได้ทำ `[ ]`
 - [ ] ตั้งค่า Cloudflare R2 Bucket เมื่อใช้พื้นที่เกิน Free Tier 1GB ของ Supabase Storage
-- [ ] **1-Click Japanese Naturalness & Tone Check** ให้ AI ช่วยรีเช็กภาษาญี่ปุ่น (`翻訳調`, ระดับ `敬語`) ก่อนกด Approve
 
 ---
 
@@ -66,9 +66,10 @@
 - [x] Authentic 4-Platform Social Feed Mockups (`SocialFeedMockup`): LinkedIn (`さらに表示`), X (1/2/3/4 grid), Facebook, Instagram (Carousel + เตือน URL ดิบ)
 - [x] โหมด **`4SNS一括プレビュー`** (Side-by-Side 2×2 Grid) และ Live Feed Preview ในโหมดแก้ไข
 - [x] หน้า Dashboard (`/`) พร้อมสลับมุมมอง **`リスト`** ↔ **`カレンダー`** รายเดือน (`日〜土`) + ฟิลเตอร์แพลตฟอร์ม + ปุ่ม **Delete / Duplicate** แคมเปญ
+- [x] **Calendar Drag & Drop Rescheduling**: ลากวางการ์ดโพสต์ที่ตั้งเวลาไว้บนปฏิทินเพื่อเปลี่ยนวันโพสต์ได้โดยตรง (คงเวลาเดิมไว้)
 
 ### ยังไม่ได้ทำ `[ ]`
-- [ ] ลากและวาง (Drag & Drop) เปลี่ยนวันโพสต์บนปฏิทินโดยตรง (ตอนนี้เปลี่ยนเวลาผ่านหน้า Review Studio)
+- *(ครบทุกฟีเจอร์หลักใน Phase 3 แล้ว)*
 
 ---
 

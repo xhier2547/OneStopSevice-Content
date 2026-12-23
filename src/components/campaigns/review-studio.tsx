@@ -43,6 +43,7 @@ import { countXWeightedChars, findNgWords, X_MAX_WEIGHT } from "@/lib/x-text";
 import { cn } from "@/lib/utils";
 import { useLanguage } from "@/components/i18n/language-provider";
 import { CAMPAIGN_TEMPLATES } from "@/lib/campaign-templates";
+import type { ToneCheckResult } from "@/lib/ai/claude";
 import type { SafeSocialConnection } from "@/lib/publish-store";
 
 export interface MediaAssetWithUrl extends MediaAsset {
@@ -104,6 +105,8 @@ export function ReviewStudio({
   const [savingBrief, setSavingBrief] = useState(false);
   const [showAiDiff, setShowAiDiff] = useState(false);
   const [savingNotes, setSavingNotes] = useState(false);
+  const [checkingTone, setCheckingTone] = useState(false);
+  const [toneResult, setToneResult] = useState<ToneCheckResult | null>(null);
 
   const [activePlatform, setActivePlatform] = useState<Platform>(
     initialPlatform ?? "linkedin"
@@ -297,6 +300,41 @@ export function ReviewStudio({
       });
     } finally {
       setSavingExample(false);
+    }
+  }
+
+  async function handleCheckTone() {
+    const caption = currentPost.editedCaptionJp.trim();
+    if (!caption) return;
+    setCheckingTone(true);
+    setNotice(null);
+    try {
+      const res = await fetch(
+        `/api/campaigns/${initialData.campaign.id}/posts/${activePlatform}/tone-check`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ caption }),
+        }
+      );
+      const json = await res.json();
+      if (!res.ok || !json.data) {
+        setNotice({
+          type: "error",
+          text:
+            json.error ??
+            t("品質チェックに失敗しました。", "Tone check failed."),
+        });
+        return;
+      }
+      setToneResult(json.data as ToneCheckResult);
+    } catch {
+      setNotice({
+        type: "error",
+        text: t("通信エラーが発生しました。", "Network error occurred."),
+      });
+    } finally {
+      setCheckingTone(false);
     }
   }
 
@@ -933,6 +971,7 @@ export function ReviewStudio({
               onClick={() => {
                 setActivePlatform(platform);
                 setActiveVariantIdx(0);
+                setToneResult(null);
                 setNotice(null);
               }}
               className={cn(
@@ -1306,7 +1345,22 @@ export function ReviewStudio({
               </h2>
               <p className="text-xs text-zinc-500">{spec.toneSummaryJp}</p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={
+                  checkingTone || !currentPost.editedCaptionJp.trim()
+                }
+                onClick={handleCheckTone}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-indigo-200 bg-indigo-50 text-[11px] font-medium text-indigo-800 hover:bg-indigo-100 disabled:opacity-50 cursor-pointer"
+              >
+                {checkingTone ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3 h-3" />
+                )}
+                {t("品質チェック", "Check Tone / JP")}
+              </button>
               {currentPost.editedCaptionJp !== currentPost.generatedCaptionJp && (
                 <button
                   type="button"
@@ -1401,6 +1455,70 @@ export function ReviewStudio({
             )}
 
           {/* Review Notes / Japanese Proofread Comments */}
+          {toneResult && (
+            <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-3 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={cn(
+                      "px-2 py-0.5 rounded-full font-mono text-[10px] font-bold border",
+                      toneResult.score >= 85
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        : toneResult.score >= 65
+                          ? "bg-amber-50 text-amber-800 border-amber-200"
+                          : "bg-red-50 text-red-700 border-red-200"
+                    )}
+                  >
+                    {toneResult.score}/100
+                  </span>
+                  <span className="font-semibold text-indigo-950">
+                    {t("日本語・トーンチェック結果", "Tone & Japanese Check")}
+                  </span>
+                  <span className="text-[10px] text-zinc-400 uppercase font-mono">
+                    {toneResult.aiSource}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setToneResult(null)}
+                  className="text-zinc-400 hover:text-zinc-700 cursor-pointer"
+                  aria-label="Close tone check"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <p className="text-[11px] text-zinc-700 leading-relaxed">
+                {toneResult.summary}
+              </p>
+              {toneResult.issues.length > 0 && (
+                <ul className="list-disc list-inside space-y-0.5 text-[11px] text-amber-900">
+                  {toneResult.issues.map((issue, idx) => (
+                    <li key={idx}>{issue}</li>
+                  ))}
+                </ul>
+              )}
+              {toneResult.improvedCaption.trim() &&
+                toneResult.improvedCaption.trim() !==
+                  currentPost.editedCaptionJp.trim() && (
+                  <div className="pt-1 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updateLocalPost({
+                          editedCaptionJp: toneResult.improvedCaption,
+                        });
+                        setToneResult(null);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-indigo-600 text-[11px] font-medium text-white hover:bg-indigo-700 cursor-pointer"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      {t("修正案を反映", "Apply Suggested Fix")}
+                    </button>
+                  </div>
+                )}
+            </div>
+          )}
+
           <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-700">
