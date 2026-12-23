@@ -997,10 +997,14 @@ export function ReviewStudio({
                 ) : (
                   <Sparkles className="w-3.5 h-3.5" />
                 )}
-                {t(
-                  "保存して4SNSすべて再生成",
-                  "Save & Regenerate All 4 Platforms"
-                )}
+                {(() => {
+                  const enabledCount =
+                    posts.filter((p) => p.enabled).length || posts.length;
+                  return t(
+                    `保存して${enabledCount}SNSを再生成`,
+                    `Save & Regenerate ${enabledCount} Platform${enabledCount === 1 ? "" : "s"}`
+                  );
+                })()}
               </button>
             </div>
           </section>

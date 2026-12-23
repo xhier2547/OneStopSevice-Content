@@ -855,7 +855,10 @@ export function NewCampaignForm() {
             ) : (
               <>
                 <Sparkles className="w-4 h-4" />
-                {t("Generate for 4 Platforms", "Generate for 4 Platforms")}
+                {t(
+                  `${enabledPlatforms.length}プラットフォーム分の投稿を生成`,
+                  `Generate for ${enabledPlatforms.length} Platform${enabledPlatforms.length === 1 ? "" : "s"}`
+                )}
               </>
             )}
           </button>
