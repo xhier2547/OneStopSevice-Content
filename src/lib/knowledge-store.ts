@@ -5,32 +5,21 @@ import {
   createAdminSupabaseClient,
   isSupabaseAdminConfigured,
 } from "@/lib/supabase/admin";
+import {
+  DATA_CLASSIFICATIONS,
+  KNOWLEDGE_CATEGORIES,
+  type DataClassification,
+  type KnowledgeCategory,
+  type KnowledgeItem,
+} from "@/types/domain";
 
-export const KNOWLEDGE_CATEGORIES = [
-  "marketing_playbook",
-  "jp_glossary",
-  "case_study",
-  "client_nda",
-] as const;
-export type KnowledgeCategory = (typeof KNOWLEDGE_CATEGORIES)[number];
-
-export const DATA_CLASSIFICATIONS = [
-  "approved_for_media",
-  "internal",
-  "nda_confidential",
-] as const;
-export type DataClassification = (typeof DATA_CLASSIFICATIONS)[number];
-
-export interface KnowledgeItem {
-  id: string;
-  title: string;
-  category: KnowledgeCategory;
-  classification: DataClassification;
-  content: string;
-  tags: string[];
-  createdAt: string;
-  updatedAt: string;
-}
+export {
+  DATA_CLASSIFICATIONS,
+  KNOWLEDGE_CATEGORIES,
+  type DataClassification,
+  type KnowledgeCategory,
+  type KnowledgeItem,
+};
 
 interface KnowledgeRow {
   id: string;

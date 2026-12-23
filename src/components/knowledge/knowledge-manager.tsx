@@ -17,7 +17,7 @@ import {
   type DataClassification,
   type KnowledgeCategory,
   type KnowledgeItem,
-} from "@/lib/knowledge-store";
+} from "@/types/domain";
 import { cn } from "@/lib/utils";
 import { useLanguage } from "@/components/i18n/language-provider";
 
