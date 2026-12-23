@@ -6,6 +6,7 @@ import {
   updatePlatformPost,
 } from "@/lib/campaign-store";
 import { decryptToken } from "@/lib/crypto";
+import { sendTeamNotification } from "@/lib/notifier";
 import { refreshPlatformToken } from "@/lib/oauth-refresh";
 import {
   appendPublishLog,
@@ -155,6 +156,19 @@ export async function publishPlatformPost(params: {
     mediaCount: mediaUrls.length,
     executedAt: now,
   });
+
+  if (mode === "live") {
+    void sendTeamNotification({
+      type: result.ok ? "published" : "failed",
+      title: result.ok
+        ? `Published to ${params.platform}: ${bundle.campaign.title}`
+        : `Publish Failed (${params.platform}): ${bundle.campaign.title}`,
+      message: result.ok
+        ? `Campaign "${bundle.campaign.title}" was published live on ${params.platform}.`
+        : result.errorMessage ?? "Publish failed",
+      url: result.ok ? (result.externalPostUrl ?? undefined) : undefined,
+    });
+  }
 
   if (!updated) return null;
 

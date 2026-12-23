@@ -23,6 +23,8 @@ import { listCampaigns } from "@/lib/campaign-store";
 import { listPublishLogs } from "@/lib/publish-store";
 import { getMediaUrl } from "@/lib/storage";
 import { AnalyticsSummary } from "@/components/dashboard/analytics-summary";
+import { WeeklyPlannerPanel } from "@/components/dashboard/weekly-planner-panel";
+import { WeeklyReportPanel } from "@/components/dashboard/weekly-report-panel";
 import { CampaignsView } from "@/components/dashboard/campaigns-view";
 import type { CalendarCampaignItem } from "@/components/dashboard/content-calendar";
 import { BilingualText } from "@/components/i18n/language-provider";
@@ -178,6 +180,12 @@ async function DashboardContent() {
 
       {/* Analytics Summary */}
       <AnalyticsSummary logs={publishLogs} />
+
+      {/* Weekly Planner & AI Executive Report */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <WeeklyPlannerPanel />
+        <WeeklyReportPanel />
+      </section>
 
       {/* Recent Campaigns & Content Calendar */}
       <CampaignsView items={calendarItems} />
