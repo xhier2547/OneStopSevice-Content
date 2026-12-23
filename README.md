@@ -4,7 +4,8 @@
 
 A full-stack, local-first AI content engineering platform that ingests a single raw brief plus image/video assets, performs **multimodal focal-point detection** and **platform-specific LLM copy adaptation** (`LinkedIn`, `X`, `Facebook`, `Instagram`) while preserving a unified brand voice, transcodes media to platform-exact aspect ratios with **Sharp** and **FFmpeg**, and routes approved posts through a **Dry-Run Sandbox** or **Live Official Social API Adapters**.
 
-> **Built with:** Next.js 16 (App Router + Turbopack + Cache Components) · React 19 · TypeScript 5 · Tailwind CSS v4 · Anthropic Claude API (`claude-sonnet-5-6`) · Google Gemini API (`gemini-2.5-flash`) · Sharp · FFmpeg · Supabase PostgreSQL · Cloudflare R2 · AES-256-GCM
+> **Production Live:** https://onestopsevice-content.vercel.app/
+> **Built with:** Next.js 16 (App Router + Turbopack + Cache Components) · React 19 · TypeScript 5 · Tailwind CSS v4 · Anthropic Claude API (`claude-sonnet-5-6`) · Google Gemini API (`gemini-2.5-flash`) · Sharp · FFmpeg · Supabase PostgreSQL & Storage · Cloudflare R2 · GitHub Actions · AES-256-GCM
 
 ---
 
@@ -47,22 +48,26 @@ Marketing and creative teams routinely produce one core asset (a brief, single i
 ```mermaid
 flowchart TD
     subgraph Client["Next.js 16 Client UI (React 19, Tailwind v4, i18n JA/EN)"]
-        UI1["/ — Dashboard, Analytics & List/Calendar"]
-        UI2["/campaigns/new — Brief & Media Upload"]
-        UI3["/campaigns/[id] — Review Studio (Edit / 4-SNS Preview)"]
+        UI1["/ — Dashboard, Analytics, AI Planner & Report"]
+        UI2["/campaigns/new — Brief, URL Import, Templates & 4E"]
+        UI3["/campaigns/[id] — Review Studio, Tone Check, 3 Hooks & Diff"]
         UI4["/brand-voice — Brand Guidelines & Live Copy Tester"]
-        UI5["/sandbox — Dry-Run 4-Platform Social Feed"]
-        UI6["/settings/connections — Token Vault & Publish Logs"]
+        UI5["/knowledge — Knowledge Base & NDA Classification"]
+        UI6["/sandbox — Dry-Run 4-Platform Social Feed"]
+        UI7["/settings/connections — OAuth, Token Vault & Audit Logs"]
+        UI8["/login — Internal Team Auth Gate (proxy.ts)"]
     end
 
     subgraph API["Next.js Route Handlers (Server-Side)"]
-        R1["POST /api/campaigns"]
-        R2["POST /api/campaigns/[id]/posts/[platform]/regenerate"]
+        R1["POST /api/campaigns & /from-url & /weekly-plan"]
+        R2["POST /api/campaigns/[id]/posts/[platform]/{regenerate,hooks,tone-check}"]
         R3["PATCH /api/campaigns/[id]/variants/[variantId]"]
-        R4["POST /api/campaigns/[id]/posts/[platform]/publish"]
-        R5["POST /api/campaigns/[id]/publish-all"]
-        R6["POST /api/scheduler/run"]
-        R7["GET/PUT/DELETE /api/connections"]
+        R4["POST /api/campaigns/[id]/posts/[platform]/publish & /publish-all"]
+        R5["GET/POST /api/analytics/{sync,weekly-report}"]
+        R6["GET/POST /api/scheduler/run (GitHub Actions 15m Cron)"]
+        R7["GET/PUT/DELETE /api/connections & /api/oauth/[platform]/*"]
+        R8["GET/POST/PATCH/DELETE /api/knowledge & /api/audit-logs"]
+        R9["POST /api/intake/draft & GET /api/intake/openapi.json"]
     end
 
     subgraph AI["AI & Guardrail Pipeline"]
@@ -78,9 +83,9 @@ flowchart TD
     end
 
     subgraph Storage["Unified Storage & Persistence"]
-        ST["src/lib/storage.ts<br/>Cloudflare R2 ↔ public/uploads/"]
-        DB["Local JSON Store (.local-data/)<br/>Supabase PostgreSQL Schema Ready"]
-        VAULT["AES-256-GCM Token Vault<br/>(src/lib/crypto.ts)"]
+        ST["src/lib/storage.ts<br/>R2 → Supabase Storage (1GB Free) → Local"]
+        DB["Supabase PostgreSQL (Migrations 0001–0005)<br/>+ Local JSON Fallback (.local-data/)"]
+        VAULT["AES-256-GCM Token Vault<br/>(src/lib/crypto.ts) + OAuth Auto-Refresh"]
     end
 
     subgraph Pub["Publishing Engine (Adapter Pattern)"]
@@ -146,6 +151,17 @@ On image upload, the active vision provider receives the base64 image and return
 ```
 Values are clamped to `[0, 1]` and stored per `media_asset`. Operators can click directly on the original image in **Review Studio** to override `(focalX, focalY)` and trigger instant server-side re-cropping via Sharp.
 
+### 3.5 AI Workload-Reduction & Japanese SNS Optimization Suite
+- **Content Pillar Templates (`src/lib/campaign-templates.ts`):** `Case Study`, `UI/UX Tips`, `Team Culture`, and `Announcement` presets auto-fill distinct per-platform angles, goal, fit mode, and brief outlines while keeping a unified brand Mood & Tone.
+- **Per-Platform Context / Angle Overrides & 4E Mood Selector (`src/lib/japanese-marketing.ts`):** Optional `Educate / Entertain / Empower / Engage` intent pills and platform-specific angles keep all 4 channels non-repetitive.
+- **1-Click 3-Hook A/B Generator (`/api/campaigns/[id]/posts/[platform]/hooks`) & Fold-Line Indicator:** Generates 3 opening hooks (*Question / Metric / Sharp Insight*) and flags opening text exceeding `さらに表示` / `続きを読む` limits (`LI 140 / IG 125 / FB 180`).
+- **1-Click Japanese Naturalness & Tone Check (`/api/campaigns/[id]/posts/[platform]/tone-check`):** On-demand editor review checking natural phrasing (`翻訳調`), `敬語` consistency, NG words, and platform formatting with a 0–100 score and `Apply Suggested Fix`.
+- **Brand Learning Loop (`/api/brand-guidelines/examples`):** Promote high-performing or human-edited posts directly into `Brand Voice` Few-Shot examples (latest 3 injected into prompts).
+- **URL-to-Campaign (`src/lib/url-extractor.ts`, `/api/campaigns/from-url`):** SSRF-safe URL ingestion (blocks localhost, loopback, private IPv4, non-http/https, 8s timeout, 1MB cap) auto-drafts campaign briefs.
+- **AI Weekly Content Planner (`/api/campaigns/weekly-plan`):** Plans a balanced weekly 4E lineup from `Approved-for-Media` knowledge with 1-click deep links to `/campaigns/new`.
+- **AI Weekly Executive Report (`/api/analytics/weekly-report`):** Summarizes `campaigns`, `publish_logs`, and `post_metrics` into highlights, recommendations, and Copy/Download Markdown.
+- **Auto UTM Builder (`src/lib/utm.ts`):** Automatically appends `utm_source` (`linkedin | x | facebook`), `utm_medium=social`, and `utm_campaign` to clickable URLs for GA4 attribution.
+
 ---
 
 ## 4. Media Processing Pipeline (Images & Video/Reels)
@@ -189,10 +205,10 @@ Configured with `serverExternalPackages: ["ffmpeg-static", "sharp"]` in [`next.c
 All publishers conform to `SocialPublisherAdapter.publish(payload: PublishPayload): Promise<PublishResult>`:
 
 - **`MockDryRunAdapter`:** Validates X weighted char limits & max image counts, supports `simulateFailure: true` (returns simulated HTTP 503 for retry testing), and publishes to `/sandbox?platform=...&postId=...`.
-- **`LinkedInLiveAdapter`:** `POST https://api.linkedin.com/rest/posts` (supports both `urn:li:person:...` personal test and `urn:li:organization:...` company pages).
-- **`XLiveAdapter`:** `POST https://api.twitter.com/2/tweets` with OAuth 2.0 Bearer Token.
-- **`FacebookLiveAdapter`:** Uploads **real Sharp-processed JPEG buffers** via multipart `FormData` to `POST https://graph.facebook.com/v21.0/{pageId}/photos` (falls back to `/feed` for text/non-image posts).
-- **`InstagramLiveAdapter`:** Two-step container publishing (`/{igUserId}/media` → `/{igUserId}/media_publish`). Requires a Public HTTPS image URL (e.g., Cloudflare R2).
+- **`LinkedInLiveAdapter`:** `POST https://api.linkedin.com/rest/posts` (supports single `content.media` and 2–9 image `content.multiImage`, both `urn:li:person:...` and `urn:li:organization:...`).
+- **`XLiveAdapter`:** `POST https://api.twitter.com/2/tweets` with v2 media upload (up to 4 images, graceful text fallback).
+- **`FacebookLiveAdapter`:** Single photo via `/{pageId}/photos`, 2–10 photos via `published=false` + `attached_media` on `/{pageId}/feed`, plus canonical `permalink_url` lookup.
+- **`InstagramLiveAdapter`:** Single, Carousel, and Reels publishing with `waitForIgContainer` status polling (uses Public HTTPS URLs from Supabase Storage or Cloudflare R2).
 
 ### 5.2 Smart Per-Platform Routing
 Implemented in [`src/lib/publishers/index.ts`](src/lib/publishers/index.ts):
@@ -200,8 +216,13 @@ Implemented in [`src/lib/publishers/index.ts`](src/lib/publishers/index.ts):
 - Unconnected or Sandbox platforms remain safely isolated in **Dry-Run** mode.
 - Failures are isolated per platform (`partial_failed` campaign status) with one-click **`Retry Publish`** and immutable audit entries in `.local-data/publish-logs.json`.
 
-### 5.3 Encryption at Rest — [`src/lib/crypto.ts`](src/lib/crypto.ts)
-OAuth / Page Access Tokens are encrypted with **AES-256-GCM** (random 12-byte IV + 16-byte authentication tag, serialized as `ivHex:tagHex:cipherHex`) using a 32-byte hex `TOKEN_ENCRYPTION_KEY`. Raw tokens and ciphertext are **never** returned to client API responses (`SafeSocialConnection` exposes only `hasToken: boolean`).
+### 5.3 Encryption, Auth Guard, OAuth Auto-Refresh & Confidentiality Guardrails
+- **Encryption at Rest (`src/lib/crypto.ts`):** OAuth / Page Access Tokens (including `refresh_token_enc`) are encrypted with **AES-256-GCM** (`ivHex:tagHex:cipherHex`). Raw tokens and ciphertext are **never** returned to client API responses.
+- **Internal Auth Guard (`src/proxy.ts` + `/login`):** Next.js 16 proxy protects pages and APIs via Supabase Auth cookies (exempts `/login`, `/api/scheduler/run`, `/api/intake/draft`, and `/api/intake/openapi.json` which use dedicated Bearer secrets).
+- **1-Click OAuth 2.0 & Auto-Refresh (`src/app/api/oauth/[platform]/*`, `src/lib/oauth-refresh.ts`):** Supports Meta FB/IG, LinkedIn, and X (PKCE). Refreshes expiring X/LinkedIn tokens automatically in the 15-minute scheduler and proactively before Live Publish (≤ 5 min remaining), plus manual `Refresh Token` UI and Expiry Health badges.
+- **Knowledge Safety & Pre-Publish Leak Scanner (`src/lib/knowledge-store.ts`, `src/lib/security-scanner.ts`):** Only `approved_for_media` items are ever injected into AI prompts. Deterministic 0-token scanning flags emails, phone numbers, internal/staging URLs, NDA terms (hard-blocks Approve/Publish), and Japanese 景品表示法 (Ad-Law) risk terms.
+- **Executive ChatGPT Intake API (`/api/intake/draft` + `/api/intake/openapi.json`):** Fail-closed `INTAKE_API_KEY` Bearer auth (`timingSafeEqual`), HTTP `422` rejection on NDA/internal-URL hits, forced `status: "in_review"` (never auto-publishes), plus **Team Audit Log** (`src/lib/audit-store.ts`) and optional **Discord/Slack Webhook Notifier** (`src/lib/notifier.ts`).
+- **GitHub Actions 15-Minute Auto-Scheduler (`.github/workflows/scheduled-publish.yml`):** Polls `GET /api/scheduler/run` every 15 minutes (free tier compatible, bypassing Vercel Hobby's daily cron limit).
 
 ---
 
@@ -213,13 +234,12 @@ OAuth / Page Access Tokens are encrypted with **AES-256-GCM** (random 12-byte IV
 | **Object Storage** | `public/uploads/` (gitignored) | Cloudflare R2 (S3-compatible via `@aws-sdk/client-s3`) |
 | **Auth** | Internal dev mode | Supabase Auth (equal-permission team RLS policies ready) |
 
-### Relational Schema (`supabase/migrations/0001_initial_schema.sql`)
-1. `brand_guidelines` — Brand identity, NG words, brand colors, per-platform tone rules & few-shot examples (seeded for `alt-design-office.tech`).
-2. `social_connections` — Encrypted OAuth tokens, account IDs/URNs, token expiry, health status.
-3. `campaigns` — Content Hub brief, `post_type` (`single_image | carousel | video`), status lifecycle.
-4. `media_assets` — Original uploaded files, `media_type`, dimensions, AI focal point `(ai_focal_x, ai_focal_y)`.
-5. `platform_posts` — Up to 4 rows per campaign (`linkedin | x | facebook | instagram`), captions, hashtags, schedule, approval & publish result.
-6. `platform_media_variants` — Processed output variants (`fit_mode`, `aspect_ratio`, `focal_x`, `focal_y`, `selected`, `processed_r2_key`).
+### Relational Schema (`supabase/migrations/0001`–`0005`)
+1. `0001_initial_schema.sql` — `brand_guidelines`, `social_connections`, `campaigns`, `media_assets`, `platform_posts`, `platform_media_variants`, `publish_logs`, RLS policies, and public `media` Storage bucket (1GB free).
+2. `0002_post_metrics.sql` — `post_metrics` table for Live Engagement Analytics Sync.
+3. `0003_angles_and_review_workflow.sql` — `platform_angles`, `review_notes`, and `approved_by` columns.
+4. `0004_knowledge_base.sql` — `knowledge_items` table with `classification` (`approved_for_media | internal | nda_confidential`).
+5. `0005_audit_logs.sql` — `audit_logs` table for team governance & change history.
 
 ---
 
@@ -227,19 +247,33 @@ OAuth / Page Access Tokens are encrypted with **AES-256-GCM** (random 12-byte IV
 
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
-| `GET` / `PUT` | `/api/brand-guidelines` | Read or validate (Zod) & update Brand Voice guidelines |
+| `GET` / `PUT` | `/api/brand-guidelines` | Read or validate (Zod) & update Brand Voice guidelines (logged to Audit Log) |
+| `POST` | `/api/brand-guidelines/examples` | Append a caption into `Brand Voice` Few-Shot examples (Learning Loop) |
+| `GET` / `POST` | `/api/knowledge` | List or create Knowledge Base / NDA items (`approved_for_media | internal | nda_confidential`) |
+| `PATCH` / `DELETE` | `/api/knowledge/[id]` | Update classification/content or delete Knowledge Base item |
 | `GET` | `/api/campaigns` | List all campaigns with resolved media URLs |
-| `POST` | `/api/campaigns` | Multipart upload (images 1–10 or video 1 ≤ 50MB) → Vision focal point → AI copy → Sharp/FFmpeg variants |
-| `GET` | `/api/campaigns/[id]` | Fetch single campaign bundle with assets, posts, and variants |
-| `DELETE` | `/api/campaigns/[id]` | Delete campaign from local store |
-| `PATCH` | `/api/campaigns/[id]/posts/[platform]` | Save edited caption, hashtags, enabled flag, approval, or schedule |
+| `POST` | `/api/campaigns` | Multipart upload (images 1–10 or video 1 ≤ 50MB) → Vision → AI copy (`tone4E`, `platformAngles`, `enableUtm`, approved knowledge) → Sharp/FFmpeg |
+| `POST` | `/api/campaigns/from-url` | SSRF-safe URL extraction → AI campaign brief draft |
+| `POST` | `/api/campaigns/weekly-plan` | Generate balanced weekly 4E campaign plan from approved knowledge |
+| `GET` / `PATCH` / `DELETE` | `/api/campaigns/[id]` | Fetch, edit brief/angles (optionally regenerate all), or delete campaign |
+| `POST` | `/api/campaigns/[id]/duplicate` | Clone an existing campaign into a fresh draft |
+| `PATCH` | `/api/campaigns/[id]/posts/[platform]` | Save edited caption, hashtags, review notes, approval (`approvedBy`), or schedule |
 | `POST` | `/api/campaigns/[id]/posts/[platform]/regenerate` | Regenerate single platform copy with optional custom instruction |
+| `POST` | `/api/campaigns/[id]/posts/[platform]/hooks` | Generate 3 opening hook variants (`Question / Metric / Sharp Insight`) |
+| `POST` | `/api/campaigns/[id]/posts/[platform]/tone-check` | On-demand Japanese naturalness, keigo, NG word, and platform quality check |
 | `POST` | `/api/campaigns/[id]/posts/[platform]/publish` | Publish single platform (`mode: "live" | "dry_run"`, optional `simulateFailure`) |
 | `POST` | `/api/campaigns/[id]/publish-all` | Publish all enabled unpublished platforms for a campaign |
 | `PATCH` | `/api/campaigns/[id]/variants/[variantId]` | Toggle selection or re-render media variant (`fitMode`, `aspectRatio`, `focalX`, `focalY`) |
-| `GET` | `/api/connections` | Return safe connection statuses, active publish mode, and publish logs |
+| `GET` / `POST` | `/api/analytics/sync` | Read synced metrics or pull live engagement stats from FB/IG/X/LinkedIn |
+| `POST` | `/api/analytics/weekly-report` | Generate executive weekly summary & downloadable Markdown report |
+| `GET` | `/api/connections` | Return safe connection statuses, `oauthConfigured`, publish mode, and publish logs |
 | `PUT` / `DELETE` | `/api/connections/[platform]` | Encrypt & save (`personal_test | company | sandbox`) or disconnect platform |
-| `POST` | `/api/scheduler/run` | Execute all due `scheduled` posts across campaigns |
+| `POST` | `/api/connections/[platform]/refresh` | Manually refresh stored X / LinkedIn OAuth token |
+| `GET` | `/api/oauth/[platform]/start` & `/callback` | 1-Click OAuth 2.0 redirect & token exchange (Meta, LinkedIn, X PKCE) |
+| `GET` | `/api/audit-logs` | Read recent Team Audit Log entries |
+| `POST` | `/api/intake/draft` | External ChatGPT Custom GPT Actions endpoint (`INTAKE_API_KEY`, NDA guardrail, forced `in_review`) |
+| `GET` | `/api/intake/openapi.json` | OpenAPI 3.1.0 schema for ChatGPT Custom GPT Actions import |
+| `GET` / `POST` | `/api/scheduler/run` | Refresh expiring tokens & execute due `scheduled` posts (GitHub Actions 15-min cron) |
 
 ---
 
@@ -335,31 +369,38 @@ Open `http://localhost:3000`. The app boots immediately in **Local-First mode** 
 | `NEXT_PUBLIC_SUPABASE_URL` | Production | Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Production | Supabase anon key |
 | `SUPABASE_SERVICE_ROLE_KEY` | Production | Supabase service role key |
-| `R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET_NAME` / `R2_PUBLIC_BASE_URL` | Production | Cloudflare R2 storage (required for live Instagram HTTPS media URLs) |
+| `R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET_NAME` / `R2_PUBLIC_BASE_URL` | Optional | Cloudflare R2 storage (optional upgrade beyond Supabase Storage 1GB free tier) |
+| `META_APP_ID` / `META_APP_SECRET` | Optional | Enable 1-Click OAuth 2.0 for Facebook & Instagram |
+| `LINKEDIN_CLIENT_ID` / `LINKEDIN_CLIENT_SECRET` | Optional | Enable 1-Click OAuth 2.0 + Auto-Refresh for LinkedIn |
+| `X_CLIENT_ID` / `X_CLIENT_SECRET` | Optional | Enable 1-Click OAuth 2.0 (PKCE) + Auto-Refresh for X |
+| `CRON_SECRET` | Optional | Bearer secret protecting `GET /api/scheduler/run` |
+| `INTAKE_API_KEY` | Optional | Bearer secret enabling `POST /api/intake/draft` (ChatGPT Custom GPT Actions) |
+| `NOTIFY_WEBHOOK_URL` | Optional | Discord or Slack webhook URL for intake / publish / failure alerts |
+| `NEXT_PUBLIC_DISABLE_SIGNUP` | Optional | Set `true` after creating team accounts to hide Sign Up tab |
 
 *\*If neither `ANTHROPIC_API_KEY` nor `GEMINI_API_KEY` is set, the system gracefully falls back to the local deterministic copy adapter.*
 
 ### Verification Commands
 ```bash
+npm test         # Node native unit test suite (tests/core-logic.test.ts — 19/19 tests)
 npm run lint     # ESLint (0 errors)
-npm run build    # Next.js 16 Turbopack production build + TypeScript check
+npx tsc --noEmit # TypeScript strict check (0 errors)
+npm run build    # Next.js 16 Turbopack production build (24/24 pages)
 ```
 
 ---
 
-## 11. Known Production Hardening Roadmap
+## 11. Future Roadmap (Phases 6–7)
 
-See [`docs/PROGRESS_CHECKLIST.md`](docs/PROGRESS_CHECKLIST.md) for the complete phase-by-phase breakdown. Key items remaining for full enterprise production:
-- Connect live **Supabase PostgreSQL + Auth** login gate and migrate `.local-data/` stores to DB repositories.
-- Move **FFmpeg video transcoding** and scheduled publishing jobs to a dedicated background worker (e.g., Trigger.dev, Inngest, or Cloud Run) to avoid Serverless timeouts.
-- Implement full **OAuth 2.0 Authorization Code (PKCE)** redirect flows + automated **Token Auto-Refresh** cron.
-- Add **chunked video upload** for Live X / LinkedIn / Instagram Reels APIs and poll **live engagement metrics** (Impressions, Engagement Rate, Link Clicks).
-- Add a **`Brief & Source`** tab inside `/campaigns/[id]` to edit the original brief and regenerate all 4 platforms in place.
+See [`docs/PROGRESS_CHECKLIST.md`](docs/PROGRESS_CHECKLIST.md) for the complete phase-by-phase breakdown (`[x]` done vs `[ ]` planned):
+- **Phase 6 (Creative & Knowledge Automation):** Vector Auto-RAG over larger knowledge bases, Auto Brand Frame / Carousel Cover composition (Sharp / Canva / Figma), and Dedicated FFmpeg / AI Video Generation Orchestrator (Cloud Run / VPS worker + Veo / Kling / Runway).
+- **Phase 7 (Executive Autonomous Intake):** Connect live ChatGPT Custom GPT Actions (`INTAKE_API_KEY`) + grounded web research with source citations, keeping the mandatory Human Approval Gate & NDA leak scanner active.
+- **Operations:** Configure `NOTIFY_WEBHOOK_URL` for live Discord/Slack alerts, complete Meta App Review for public Live posts, and set `NEXT_PUBLIC_DISABLE_SIGNUP=true`.
 
 ---
 
 ## 12. Documentation Links
 
 - [`docs/MASTER_PLAN.md`](docs/MASTER_PLAN.md) — Approved product architecture, Japanese tone matrix, and 5-phase roadmap.
-- [`docs/PROGRESS_CHECKLIST.md`](docs/PROGRESS_CHECKLIST.md) — Honest completed (`[x]`) vs remaining (`[ ]`) checklist across Phases 1–5.
-- [`supabase/migrations/0001_initial_schema.sql`](supabase/migrations/0001_initial_schema.sql) — PostgreSQL DDL, triggers, indexes, RLS policies, and brand seed.
+- [`docs/PROGRESS_CHECKLIST.md`](docs/PROGRESS_CHECKLIST.md) — Complete completed (`[x]`) vs planned (`[ ]`) checklist across Phases 1–7.
+- [`supabase/migrations/`](supabase/migrations) — PostgreSQL DDL migrations (`0001`–`0005`), RLS policies, and public `media` Storage bucket.
