@@ -16,6 +16,7 @@ import {
   KeyRound,
   FlaskConical,
   Link2,
+  RefreshCw,
 } from "lucide-react";
 import { PLATFORMS, PLATFORM_SPECS, type Platform } from "@/types/domain";
 import type {
@@ -337,6 +338,36 @@ export function ConnectionsManager() {
     }
   }
 
+  async function refreshToken(platform: Platform) {
+    setSavingPlatform(platform);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/connections/${platform}/refresh`, {
+        method: "POST",
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setNotice({
+          type: "error",
+          text:
+            json.error ??
+            t("トークンの更新に失敗しました。", "Failed to refresh token."),
+        });
+        return;
+      }
+      await refresh();
+      setNotice({
+        type: "success",
+        text: t(
+          `${PLATFORM_SPECS[platform].label} のトークンを更新しました。`,
+          `${PLATFORM_SPECS[platform].label} token refreshed successfully.`
+        ),
+      });
+    } finally {
+      setSavingPlatform(null);
+    }
+  }
+
   async function handleRunScheduler() {
     setRunningScheduler(true);
     setNotice(null);
@@ -351,14 +382,28 @@ export function ConnectionsManager() {
         processed: number;
         succeeded: number;
         failed: number;
+        tokenRefresh?: { refreshed: number; expired: number };
       };
       await refresh();
+      const refreshSuffix =
+        s.tokenRefresh && s.tokenRefresh.refreshed > 0
+          ? t(
+              ` / トークン更新 ${s.tokenRefresh.refreshed}件`,
+              ` / Refreshed ${s.tokenRefresh.refreshed} token(s)`
+            )
+          : "";
       setNotice({
         type: s.failed > 0 ? "error" : "success",
         text:
           s.processed === 0
-            ? "現在、配信時刻を迎えた予約投稿はありません。"
-            : `予約投稿を実行しました: 対象 ${s.processed}件 / 成功 ${s.succeeded}件 / 失敗 ${s.failed}件`,
+            ? t(
+                `現在、配信時刻を迎えた予約投稿はありません。${refreshSuffix}`,
+                `No due scheduled posts right now.${refreshSuffix}`
+              )
+            : t(
+                `予約投稿を実行しました: 対象 ${s.processed}件 / 成功 ${s.succeeded}件 / 失敗 ${s.failed}件${refreshSuffix}`,
+                `Scheduled run complete: ${s.processed} due / ${s.succeeded} succeeded / ${s.failed} failed${refreshSuffix}`
+              ),
       });
     } finally {
       setRunningScheduler(false);
@@ -503,6 +548,7 @@ export function ConnectionsManager() {
               accountName: null,
               externalAccountId: null,
               hasToken: false,
+              hasRefreshToken: false,
               expiresAt: null,
               updatedAt: "",
             };
@@ -637,6 +683,17 @@ export function ConnectionsManager() {
                       ? t("閉じる", "Close")
                       : t("トークン登録 / 編集", "Register / Edit Token")}
                   </button>
+                  {isConnected && conn.hasRefreshToken && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => refreshToken(platform)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-xs font-medium text-indigo-800 hover:bg-indigo-100 disabled:opacity-60 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      {t("トークン更新", "Refresh Token")}
+                    </button>
+                  )}
                   {isConnected && (
                     <button
                       type="button"

@@ -6,6 +6,7 @@ import {
   updatePlatformPost,
 } from "@/lib/campaign-store";
 import { decryptToken } from "@/lib/crypto";
+import { refreshPlatformToken } from "@/lib/oauth-refresh";
 import {
   appendPublishLog,
   getConnection,
@@ -68,7 +69,7 @@ export async function publishPlatformPost(params: {
   const mediaKeys = selectedVariants.map((v) => v.processedR2Key!);
   const mediaUrls = mediaKeys.map((key) => getMediaUrl(key));
 
-  const connection = await getConnection(params.platform);
+  let connection = await getConnection(params.platform);
   const hasRealConnection =
     connection.status === "connected" &&
     connection.accountType !== "sandbox" &&
@@ -89,8 +90,25 @@ export async function publishPlatformPost(params: {
 
   let accessToken: string | null = null;
   if (mode === "live" && connection.accessTokenEnc) {
+    // Proactively refresh if token expires within 5 minutes and a refresh token is stored.
+    const expiresMs = connection.expiresAt
+      ? new Date(connection.expiresAt).getTime()
+      : null;
+    if (
+      connection.refreshTokenEnc &&
+      expiresMs !== null &&
+      Number.isFinite(expiresMs) &&
+      expiresMs - Date.now() <= 5 * 60 * 1000
+    ) {
+      const outcome = await refreshPlatformToken(params.platform, true);
+      if (outcome.status === "refreshed") {
+        connection = await getConnection(params.platform);
+      }
+    }
     try {
-      accessToken = decryptToken(connection.accessTokenEnc);
+      accessToken = connection.accessTokenEnc
+        ? decryptToken(connection.accessTokenEnc)
+        : null;
     } catch {
       accessToken = null;
     }

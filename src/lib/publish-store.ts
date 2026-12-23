@@ -16,6 +16,7 @@ export interface SocialConnectionRecord {
   accountName: string | null;
   externalAccountId: string | null;
   accessTokenEnc: string | null;
+  refreshTokenEnc: string | null;
   expiresAt: string | null;
   updatedAt: string;
 }
@@ -27,6 +28,7 @@ export interface SafeSocialConnection {
   accountName: string | null;
   externalAccountId: string | null;
   hasToken: boolean;
+  hasRefreshToken: boolean;
   expiresAt: string | null;
   updatedAt: string;
 }
@@ -57,6 +59,7 @@ function defaultConnection(platform: Platform): SocialConnectionRecord {
     accountName: null,
     externalAccountId: null,
     accessTokenEnc: null,
+    refreshTokenEnc: null,
     expiresAt: null,
     updatedAt: new Date(0).toISOString(),
   };
@@ -72,6 +75,7 @@ export function toSafeConnection(
     accountName: record.accountName,
     externalAccountId: record.externalAccountId,
     hasToken: Boolean(record.accessTokenEnc),
+    hasRefreshToken: Boolean(record.refreshTokenEnc),
     expiresAt: record.expiresAt,
     updatedAt: record.updatedAt,
   };
@@ -100,6 +104,7 @@ interface ConnectionRow {
   account_name: string | null;
   external_account_id: string | null;
   access_token_enc: string | null;
+  refresh_token_enc?: string | null;
   expires_at: string | null;
   updated_at: string;
 }
@@ -125,6 +130,7 @@ const mapConnectionRow = (r: ConnectionRow): SocialConnectionRecord => ({
   accountName: r.account_name,
   externalAccountId: r.external_account_id,
   accessTokenEnc: r.access_token_enc,
+  refreshTokenEnc: r.refresh_token_enc ?? null,
   expiresAt: r.expires_at,
   updatedAt: r.updated_at,
 });
@@ -192,6 +198,7 @@ export async function upsertConnection(
           account_name: merged.accountName,
           external_account_id: merged.externalAccountId,
           access_token_enc: merged.accessTokenEnc,
+          refresh_token_enc: merged.refreshTokenEnc ?? null,
           expires_at: merged.expiresAt,
         },
         { onConflict: "platform" }
@@ -228,6 +235,7 @@ export async function disconnectPlatform(
     accountName: null,
     externalAccountId: null,
     accessTokenEnc: null,
+    refreshTokenEnc: null,
     expiresAt: null,
   });
 }

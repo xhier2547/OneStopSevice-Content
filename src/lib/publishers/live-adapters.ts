@@ -399,11 +399,29 @@ export class FacebookLiveAdapter implements SocialPublisherAdapter {
         };
       }
 
+      // Best-effort lookup of canonical permalink_url from Facebook
+      let externalPostUrl = `https://www.facebook.com/${publishedId}`;
+      try {
+        const permalinkRes = await fetch(
+          `https://graph.facebook.com/v21.0/${encodeURIComponent(publishedId)}?fields=permalink_url&access_token=${encodeURIComponent(payload.accessToken)}`
+        );
+        if (permalinkRes.ok) {
+          const permalinkJson = (await permalinkRes.json().catch(() => ({}))) as {
+            permalink_url?: string;
+          };
+          if (permalinkJson.permalink_url) {
+            externalPostUrl = permalinkJson.permalink_url;
+          }
+        }
+      } catch {
+        // Fallback to standard URL
+      }
+
       return {
         ok: true,
         mode: "live",
         externalPostId: publishedId,
-        externalPostUrl: `https://www.facebook.com/${publishedId}`,
+        externalPostUrl,
       };
     } catch (err) {
       return {

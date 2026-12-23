@@ -204,6 +204,7 @@ export async function GET(
       });
       const tokenJson = (await tokenRes.json().catch(() => ({}))) as {
         access_token?: string;
+        refresh_token?: string;
         expires_in?: number;
         error_description?: string;
       };
@@ -238,6 +239,9 @@ export async function GET(
         accountName: infoJson.name ?? "LinkedIn Account",
         externalAccountId: `urn:li:person:${infoJson.sub}`,
         accessTokenEnc: encryptToken(tokenJson.access_token),
+        refreshTokenEnc: tokenJson.refresh_token
+          ? encryptToken(tokenJson.refresh_token)
+          : null,
         expiresAt,
       });
 
@@ -272,6 +276,7 @@ export async function GET(
     });
     const tokenJson = (await tokenRes.json().catch(() => ({}))) as {
       access_token?: string;
+      refresh_token?: string;
       expires_in?: number;
       error_description?: string;
     };
@@ -301,6 +306,9 @@ export async function GET(
       accountName: handle,
       externalAccountId: handle,
       accessTokenEnc: encryptToken(tokenJson.access_token),
+      refreshTokenEnc: tokenJson.refresh_token
+        ? encryptToken(tokenJson.refresh_token)
+        : null,
       expiresAt,
     });
 

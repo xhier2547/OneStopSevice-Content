@@ -80,7 +80,7 @@
 - [x] เก็บ Connections (`personal_test` / `company` / `sandbox`) และ Publish Logs (`src/lib/publish-store.ts`)
 - [x] Publisher Adapter Pattern (`src/lib/publishers/`) + Smart per-platform routing (`Live` เมื่อมี Token จริง, `Dry-Run` → `/sandbox` เมื่อยังไม่เชื่อม)
 - [x] **Multi-Image Live Publishing**:
-  - `FacebookLiveAdapter` (1 รูปผ่าน `/photos`, 2–10 รูปผ่าน `published=false` + `attached_media` บน `/feed`)
+  - `FacebookLiveAdapter` (1 รูปผ่าน `/photos`, 2–10 รูปผ่าน `published=false` + `attached_media` บน `/feed` + ดึง `permalink_url` อัตโนมัติ)
   - `LinkedInLiveAdapter` (1 รูปผ่าน `content.media`, 2–9 รูปผ่าน `content.multiImage`)
   - `XLiveAdapter` (v2 media upload สูงสุด 4 รูปพร้อม fallback ข้อความ)
   - `InstagramLiveAdapter` (Single / Carousel / Reels + `waitForIgContainer` polling)
@@ -89,9 +89,10 @@
 - [x] Automated Cron Scheduler (`GET`/`POST /api/scheduler/run` + `vercel.json` รายวัน `0 9 * * *` สำหรับ Vercel Hobby Free)
 - [x] หน้า Connections Manager (`/settings/connections`) พร้อมคู่มือขอคีย์แบบ 2 ภาษา (JA/EN)
 
+- [x] **Auto-Refresh OAuth Token** (`src/lib/oauth-refresh.ts`, `/api/connections/[platform]/refresh`): เก็บ `refresh_token_enc` (X & LinkedIn), ต่ออายุอัตโนมัติใน Cron Scheduler และก่อนยิง Live Publish (เมื่อใกล้หมดอายุ ≤ 5 นาที) พร้อมปุ่ม `Refresh Token` ในหน้า Connections
+
 ### ยังไม่ได้ทำ `[ ]`
 - [ ] ตั้งค่า OAuth App Env Vars (`META_APP_ID`/`SECRET`, `LINKEDIN_CLIENT_ID`/`SECRET`, `X_CLIENT_ID`/`SECRET`) ใน Vercel หากต้องการเปิดใช้ปุ่ม `1-Click OAuth`
-- [ ] ระบบ **Auto-Refresh OAuth Token** ก่อนหมดอายุอัตโนมัติ (เช่น LinkedIn 60 วัน, X refresh token)
 - [ ] ยื่นขอ Meta App Review / LinkedIn Marketing API สำหรับบัญชีบริษัท `alt-design-office.tech` และสลับ `APP_PUBLISH_MODE=live`
 
 ---
