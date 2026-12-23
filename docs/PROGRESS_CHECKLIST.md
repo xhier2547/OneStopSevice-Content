@@ -128,3 +128,19 @@
 - [ ] **Auto Slideshow / Motion Reels Generator**: เปลี่ยนชุดรูปภาพ + บรีฟ เป็นคลิปสั้น 9:16 พร้อม Motion, เพลงประกอบ (BGM), และซับไตเติลภาษาญี่ปุ่นอัตโนมัติ
 - [ ] **AI Video Generation Orchestrator**: แตกบรีฟเป็น Storyboard / Video Prompt แล้วแจกจ่ายไปยัง AI Video APIs (เช่น Veo / Kling / Runway) เพื่อสร้างคลิปสื่อประกอบโพสต์อัตโนมัติ
 - [ ] **Dedicated Video Render Worker & Live Video Distribution**: รัน FFmpeg / Video Queue บน Cloud Run หรือ VPS แยกจาก Vercel Serverless และอัปโหลดวิดีโอขึ้น Live APIs ทั้ง 4 แพลตฟอร์มอัตโนมัติ
+
+---
+
+## Phase 7: Long-Term Vision — Executive ChatGPT Command & Confidentiality Guardrails (แผนระยะยาว / ยังไม่เริ่มพัฒนา)
+
+### 7.1 ChatGPT / Conversational Intake (สั่งงานผ่าน ChatGPT ได้โดยตรง)
+- [ ] **Custom GPT Actions / MCP Server / Signed Webhook**: เปิด Endpoint ที่ยืนยันตัวตนด้วย API Key / OAuth ให้ผู้บริหารสั่งงานผ่าน ChatGPT (เช่น *"อยากโพสต์เรื่องนี้ ไปหาข้อมูลออนไลน์และเชื่อมกับงานบริษัทให้หน่อย"*) เพื่อสร้างแคมเปญเข้าสู่คิวในระบบอัตโนมัติ
+
+### 7.2 Grounded Web Research + Approved Company Knowledge
+- [ ] **Web Research Agent with Source Citations**: ค้นหาข้อมูล/เทรนด์ล่าสุดจากออนไลน์พร้อมแนบลิงก์แหล่งอ้างอิงทุกข้อ เพื่อลดความเสี่ยงข้อมูลผิดพลาด (Hallucination)
+- [ ] **Approved Case Study & Service Grounding**: เชื่อมข้อมูลบริการและผลงานที่บริษัทอนุญาตให้เผยแพร่ได้เท่านั้น มาผสานกับข้อมูลที่ค้นพบ
+
+### 7.3 Client Confidentiality & Publishable-Only Security Guardrails (ระบบความปลอดภัยข้อมูลลูกค้า & NDA)
+- [ ] **Media-Safe Classification (`Public / Approved-for-Media` vs `Internal` vs `NDA / Confidential`)**: ติดป้ายกำกับระดับความลับให้ทุกเอกสาร/เคสลูกค้า/รูปภาพ โดยจำกัดให้ AI Pipeline ดึงได้เฉพาะรายการที่เป็น `Approved-for-Media` เท่านั้น
+- [ ] **Pre-Publish PII & NDA Leak Scanner**: สแกนข้อความและภาพก่อนอนุมัติเพื่อบล็อกชื่อลูกค้าติด NDA, อีเมล/เบอร์โทร, ตัวเลขความลับทางการค้า, URL ภายใน และข้อมูลอ่อนไหวโดยอัตโนมัติ
+- [ ] **Mandatory Human Approval Gate & Audit Trail**: ทุกคำสั่งที่มาจาก ChatGPT จะถูกบังคับเข้าสถานะ `In Review` เสมอ (ห้าม Auto-Publish โดยไม่มีคนตรวจสอบ) พร้อมส่งแจ้งเตือนทีม Marketing / ผู้เชี่ยวชาญญี่ปุ่น และเก็บ Audit Log ครบวงจร (ผู้สั่ง, แหล่งข้อมูลอ้างอิง, ผู้อนุมัติ, เวลาโพสต์)
