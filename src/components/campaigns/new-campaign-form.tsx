@@ -216,9 +216,26 @@ export function NewCampaignForm() {
     });
   }
 
+  function isTemplateOutline(text: string): boolean {
+    const trimmed = text.trim();
+    if (!trimmed) return false;
+    return CAMPAIGN_TEMPLATES.some(
+      (tpl) =>
+        tpl.briefOutlineJa.trim() === trimmed ||
+        tpl.briefOutlineEn.trim() === trimmed
+    );
+  }
+
+  function clearTemplateSelection() {
+    setSelectedTemplateId(null);
+    if (isTemplateOutline(rawBriefJp)) {
+      setRawBriefJp("");
+    }
+  }
+
   function applyTemplate(template: CampaignTemplate) {
     if (selectedTemplateId === template.id) {
-      setSelectedTemplateId(null);
+      clearTemplateSelection();
       return;
     }
     setSelectedTemplateId(template.id);
@@ -245,7 +262,7 @@ export function NewCampaignForm() {
           : template.platformAngles.instagram.ja,
     });
     setAnglesOpen(true);
-    if (!rawBriefJp.trim()) {
+    if (!rawBriefJp.trim() || isTemplateOutline(rawBriefJp)) {
       setRawBriefJp(
         locale === "en" ? template.briefOutlineEn : template.briefOutlineJa
       );
@@ -406,7 +423,7 @@ export function NewCampaignForm() {
               {selectedTemplateId && (
                 <button
                   type="button"
-                  onClick={() => setSelectedTemplateId(null)}
+                  onClick={clearTemplateSelection}
                   className="text-xs text-zinc-500 hover:text-zinc-900 cursor-pointer"
                 >
                   {t("選択解除", "Clear")}
