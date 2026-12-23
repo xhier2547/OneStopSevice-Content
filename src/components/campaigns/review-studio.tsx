@@ -42,6 +42,7 @@ import { DEFAULT_BRAND_GUIDELINES } from "@/lib/brand-defaults";
 import { countXWeightedChars, findNgWords, X_MAX_WEIGHT } from "@/lib/x-text";
 import { cn } from "@/lib/utils";
 import { useLanguage } from "@/components/i18n/language-provider";
+import { CAMPAIGN_TEMPLATES } from "@/lib/campaign-templates";
 import type { SafeSocialConnection } from "@/lib/publish-store";
 
 export interface MediaAssetWithUrl extends MediaAsset {
@@ -74,7 +75,7 @@ export function ReviewStudio({
   initialPlatform?: Platform;
   connections?: SafeSocialConnection[];
 }) {
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
   const [campaignStatus, setCampaignStatus] = useState<CampaignStatus>(
     initialData.campaign.status
   );
@@ -755,11 +756,56 @@ export function ReviewStudio({
             </div>
 
             <div className="space-y-2.5 pt-2 border-t border-zinc-100">
-              <div className="text-xs font-medium text-zinc-700">
-                {t(
-                  "SNS別の切り口・Context指定（任意）",
-                  "Per-Platform Context / Angle Overrides (Optional)"
-                )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-medium text-zinc-700">
+                  {t(
+                    "SNS別の切り口・Context指定（任意）",
+                    "Per-Platform Context / Angle Overrides (Optional)"
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] text-zinc-400">
+                    {t("テンプレート適用:", "Apply Template Angles:")}
+                  </span>
+                  {CAMPAIGN_TEMPLATES.map((tpl) => (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => {
+                        setBriefAngles({
+                          linkedin:
+                            locale === "en"
+                              ? tpl.platformAngles.linkedin.en
+                              : tpl.platformAngles.linkedin.ja,
+                          x:
+                            locale === "en"
+                              ? tpl.platformAngles.x.en
+                              : tpl.platformAngles.x.ja,
+                          facebook:
+                            locale === "en"
+                              ? tpl.platformAngles.facebook.en
+                              : tpl.platformAngles.facebook.ja,
+                          instagram:
+                            locale === "en"
+                              ? tpl.platformAngles.instagram.en
+                              : tpl.platformAngles.instagram.ja,
+                        });
+                        if (!briefGoal.trim()) {
+                          setBriefGoal(
+                            locale === "en"
+                              ? tpl.defaultGoalEn
+                              : tpl.defaultGoalJa
+                          );
+                        }
+                      }}
+                      className="px-2 py-0.5 rounded-full border border-zinc-200 bg-zinc-50 text-[10px] font-medium text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                    >
+                      {locale === "en"
+                        ? tpl.titleEn.split(" / ")[0]
+                        : tpl.titleJa.split(" (")[0]}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {PLATFORMS.map((platform) => (

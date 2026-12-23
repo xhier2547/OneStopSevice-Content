@@ -12,7 +12,13 @@ import {
   Loader2,
   ArrowUp,
   ArrowDown,
+  LayoutTemplate,
 } from "lucide-react";
+import {
+  CAMPAIGN_TEMPLATES,
+  type CampaignTemplate,
+  type CampaignTemplateId,
+} from "@/lib/campaign-templates";
 import {
   OUTPUT_LANGUAGES,
   PLATFORMS,
@@ -111,6 +117,8 @@ export function NewCampaignForm() {
   const [targetUrl, setTargetUrl] = useState("https://alt-design-office.tech");
   const [fitMode, setFitMode] = useState<FitMode>("smart_crop");
   const [outputLanguage, setOutputLanguage] = useState<OutputLanguage>("auto");
+  const [selectedTemplateId, setSelectedTemplateId] =
+    useState<CampaignTemplateId | null>(null);
   const [enabledPlatforms, setEnabledPlatforms] = useState<Platform[]>([
     ...PLATFORMS,
   ]);
@@ -145,6 +153,7 @@ export function NewCampaignForm() {
     setTargetUrl("https://alt-design-office.tech");
     setFitMode("smart_crop");
     setOutputLanguage("auto");
+    setSelectedTemplateId(null);
     setEnabledPlatforms([...PLATFORMS]);
     setPlatformAngles({ linkedin: "", x: "", facebook: "", instagram: "" });
     setAnglesOpen(false);
@@ -199,6 +208,42 @@ export function NewCampaignForm() {
       copy.splice(targetIndex, 0, item);
       return copy;
     });
+  }
+
+  function applyTemplate(template: CampaignTemplate) {
+    if (selectedTemplateId === template.id) {
+      setSelectedTemplateId(null);
+      return;
+    }
+    setSelectedTemplateId(template.id);
+    setCampaignGoal(
+      locale === "en" ? template.defaultGoalEn : template.defaultGoalJa
+    );
+    setFitMode(template.defaultFitMode);
+    setPlatformAngles({
+      linkedin:
+        locale === "en"
+          ? template.platformAngles.linkedin.en
+          : template.platformAngles.linkedin.ja,
+      x:
+        locale === "en"
+          ? template.platformAngles.x.en
+          : template.platformAngles.x.ja,
+      facebook:
+        locale === "en"
+          ? template.platformAngles.facebook.en
+          : template.platformAngles.facebook.ja,
+      instagram:
+        locale === "en"
+          ? template.platformAngles.instagram.en
+          : template.platformAngles.instagram.ja,
+    });
+    setAnglesOpen(true);
+    if (!rawBriefJp.trim()) {
+      setRawBriefJp(
+        locale === "en" ? template.briefOutlineEn : template.briefOutlineJa
+      );
+    }
   }
 
   function togglePlatform(platform: Platform) {
@@ -339,6 +384,64 @@ export function NewCampaignForm() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left: Brief Form */}
         <div className="lg:col-span-2 space-y-6">
+          {/* Content Pillar / Template Selector */}
+          <section className="rounded-xl border border-zinc-200 bg-white p-6 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="inline-flex items-center gap-2 text-base font-semibold text-zinc-900">
+                <LayoutTemplate className="w-4 h-4 text-zinc-700" />
+                {t(
+                  "Content Pillar / テンプレート（任意）",
+                  "Content Pillar / Template (Optional)"
+                )}
+              </h2>
+              {selectedTemplateId && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedTemplateId(null)}
+                  className="text-xs text-zinc-500 hover:text-zinc-900 cursor-pointer"
+                >
+                  {t("選択解除", "Clear")}
+                </button>
+              )}
+            </div>
+            <p className="text-xs text-zinc-500">
+              {t(
+                "選ぶと、共通のMood & Toneを保ったまま4SNS別の切り口・ゴール・Fit Modeを自動入力します。",
+                "Pick a pillar to auto-fill distinct angles for all 4 platforms, goal, and fit mode."
+              )}
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {CAMPAIGN_TEMPLATES.map((tpl) => {
+                const active = selectedTemplateId === tpl.id;
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => applyTemplate(tpl)}
+                    className={cn(
+                      "rounded-lg border p-3 text-left transition-colors cursor-pointer",
+                      active
+                        ? "border-zinc-900 bg-zinc-900 text-white"
+                        : "border-zinc-200 bg-white text-zinc-900 hover:bg-zinc-50"
+                    )}
+                  >
+                    <div className="text-xs font-semibold">
+                      {locale === "en" ? tpl.titleEn : tpl.titleJa}
+                    </div>
+                    <div
+                      className={cn(
+                        "text-[11px] mt-0.5 leading-snug",
+                        active ? "text-zinc-300" : "text-zinc-500"
+                      )}
+                    >
+                      {locale === "en" ? tpl.descEn : tpl.descJa}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
           <section className="rounded-xl border border-zinc-200 bg-white p-6 space-y-4">
             <h2 className="text-base font-semibold text-zinc-900">
               {t("1. Content Brief（日本語原稿）", "1. Content Brief")}

@@ -1,6 +1,6 @@
 # Progress Checklist — `alt-design-office.tech` AI Marketing Content Hub
 
-อัปเดตล่าสุด: **2026-12-23** (Production Live บน Vercel + Supabase PostgreSQL/Storage)
+อัปเดตล่าสุด: **2026-12-24** (Production Live บน Vercel + Supabase PostgreSQL/Storage)
 
 - Production URL: `https://onestopsevice-content.vercel.app/`
 - GitHub Repo: `https://github.com/xhier2547/OneStopSevice-Content.git`
@@ -28,8 +28,11 @@
 - [x] สร้างหน้า **Login** (`/login`) รองรับ username (`admin`) หรือ email และ **Auth Guard** ด้วย Next.js 16 `src/proxy.ts`
 - [x] Deploy ขึ้น **Vercel Production** สำเร็จ พร้อมตั้งค่า `TOKEN_ENCRYPTION_KEY`
 
+### ทำเสร็จแล้ว `[x]`
+- [x] รัน `0002_post_metrics.sql` และ `0003_angles_and_review_workflow.sql` ใน Supabase SQL Editor เรียบร้อยแล้ว
+- [x] ตั้งค่า `TOKEN_ENCRYPTION_KEY` บน Vercel
+
 ### ยังไม่ได้ทำ `[ ]`
-- [ ] รัน `0002_post_metrics.sql` และ `0003_angles_and_review_workflow.sql` ใน Supabase SQL Editor (ถ้ายังไม่รัน ระบบมี fallback กัน error ให้แล้ว)
 - [ ] ตั้ง `NEXT_PUBLIC_DISABLE_SIGNUP=true` ใน Vercel หลังสร้างบัญชีทีมครบแล้ว
 
 ---
@@ -43,10 +46,10 @@
 - [x] รองรับ Output Language (`auto | ja | th | en`), Markdown cleaner (`cleanMarkdownForSocial`), และ newline-preserving `stripNgWords`
 - [x] **Per-Platform Context / Angle Override**: กำหนดมุมเล่าเรื่องเฉพาะแพลตฟอร์มรายแคมเปญได้ในหน้า `New Campaign` และแท็บ `Brief & Source` ของ `Review Studio` (ยังคง Mood & Tone กลางเดียวกัน)
 - [x] **Brand Learning Loop**: ปุ่ม `Save as Brand Example` (`Review Studio`) และ `Learn Style` (`Dashboard`) เพิ่มโพสต์จริงเข้า `examplePosts` ของ `Brand Voice` และฉีด Few-Shot Examples เข้า prompt ของ Claude/Gemini อัตโนมัติ
+- [x] **Campaign Templates / Content Pillars** (`src/lib/campaign-templates.ts`): แม่แบบ `制作実績 (Case Study)`, `UI/UX Tips`, `Team Culture`, `Announcement` เติม Angle 4 แพลตฟอร์ม, เป้าหมาย, Fit Mode และโครงบรีฟอัตโนมัติใน `New Campaign` และ `Brief & Source` tab
 
 ### ยังไม่ได้ทำ `[ ]`
 - [ ] ตั้งค่า Cloudflare R2 Bucket เมื่อใช้พื้นที่เกิน Free Tier 1GB ของ Supabase Storage
-- [ ] **Campaign Templates / Content Pillars** (เช่น `制作実績`, `UI/UX Tips`, `Team Culture`, `Announcement`) ให้ทีมเลือกตอนสร้างแคมเปญ
 - [ ] **1-Click Japanese Naturalness & Tone Check** ให้ AI ช่วยรีเช็กภาษาญี่ปุ่น (`翻訳調`, ระดับ `敬語`) ก่อนกด Approve
 
 ---
