@@ -24,6 +24,7 @@ import type {
   PublishLogRecord,
   SafeSocialConnection,
 } from "@/lib/publish-store";
+import type { AuditLogRecord } from "@/lib/audit-store";
 import { cn } from "@/lib/utils";
 import { useLanguage } from "@/components/i18n/language-provider";
 
@@ -157,6 +158,7 @@ export function ConnectionsManager() {
   const [publishMode, setPublishMode] = useState<"dry_run" | "live">("dry_run");
   const [connections, setConnections] = useState<SafeSocialConnection[]>([]);
   const [logs, setLogs] = useState<PublishLogRecord[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
   const [oauthConfigured, setOauthConfigured] = useState<
     Partial<Record<Platform, boolean>>
   >({});
@@ -179,13 +181,27 @@ export function ConnectionsManager() {
   } | null>(null);
 
   async function refresh() {
-    const res = await fetch("/api/connections", { cache: "no-store" });
-    if (!res.ok) return;
-    const json = await res.json();
-    setPublishMode(json.publishMode === "live" ? "live" : "dry_run");
-    setConnections(json.connections ?? []);
-    setLogs(json.logs ?? []);
-    setOauthConfigured(json.oauthConfigured ?? {});
+    const [res, auditRes] = await Promise.all([
+      fetch("/api/connections", { cache: "no-store" }),
+      fetch("/api/audit-logs", { cache: "no-store" }),
+    ]);
+    if (res.ok) {
+      const json = await res.json();
+      setPublishMode(json.publishMode === "live" ? "live" : "dry_run");
+      setConnections(json.connections ?? []);
+      setLogs(json.logs ?? []);
+      setOauthConfigured(json.oauthConfigured ?? {});
+    }
+    if (auditRes.ok) {
+      const auditJson = await auditRes.json();
+      setAuditLogs(
+        Array.isArray(auditJson.logs)
+          ? auditJson.logs
+          : Array.isArray(auditJson.data)
+            ? auditJson.data
+            : []
+      );
+    }
   }
 
   useEffect(() => {
@@ -217,15 +233,31 @@ export function ConnectionsManager() {
 
     async function load() {
       try {
-        const res = await fetch("/api/connections", { cache: "no-store" });
-        if (!res.ok || !active) return;
-        const json = await res.json();
+        const [res, auditRes] = await Promise.all([
+          fetch("/api/connections", { cache: "no-store" }),
+          fetch("/api/audit-logs", { cache: "no-store" }),
+        ]);
         if (!active) return;
-        setPublishMode(json.publishMode === "live" ? "live" : "dry_run");
-        setConnections(json.connections ?? []);
-        setLogs(json.logs ?? []);
-        setOauthConfigured(json.oauthConfigured ?? {});
-        if (oauthNotice) setNotice(oauthNotice);
+        if (res.ok) {
+          const json = await res.json();
+          if (!active) return;
+          setPublishMode(json.publishMode === "live" ? "live" : "dry_run");
+          setConnections(json.connections ?? []);
+          setLogs(json.logs ?? []);
+          setOauthConfigured(json.oauthConfigured ?? {});
+          if (oauthNotice) setNotice(oauthNotice);
+        }
+        if (auditRes.ok) {
+          const auditJson = await auditRes.json();
+          if (!active) return;
+          setAuditLogs(
+            Array.isArray(auditJson.logs)
+              ? auditJson.logs
+              : Array.isArray(auditJson.data)
+                ? auditJson.data
+                : []
+          );
+        }
       } catch {
         if (active) {
           setNotice({ type: "error", text: "連携状態の取得に失敗しました。" });
@@ -965,6 +997,74 @@ export function ConnectionsManager() {
                           {log.errorMessage ?? "Error"}
                         </span>
                       )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Team Audit Log */}
+      <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
+        <div className="px-5 py-4 border-b border-zinc-200 flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-zinc-900">
+              Team Audit Log
+            </h2>
+            <p className="text-xs text-zinc-500">
+              {t(
+                "承認・配信・連携変更などのチーム操作履歴（最新50件）です。",
+                "Latest 50 team actions including approvals, publishes, and connection updates."
+              )}
+            </p>
+          </div>
+          <span className="text-xs font-mono text-zinc-400">
+            {Math.min(auditLogs.length, 50)} {t("件", "entries")}
+          </span>
+        </div>
+
+        {auditLogs.length === 0 ? (
+          <div className="p-6 text-center text-xs text-zinc-500">
+            {t(
+              "まだ監査ログはありません。",
+              "No audit log entries yet."
+            )}
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-zinc-50 text-zinc-500 border-b border-zinc-200">
+                <tr>
+                  <th className="px-4 py-2.5 font-medium">{t("日時", "Date")}</th>
+                  <th className="px-4 py-2.5 font-medium">{t("実行者", "Actor")}</th>
+                  <th className="px-4 py-2.5 font-medium">{t("操作", "Action")}</th>
+                  <th className="px-4 py-2.5 font-medium">{t("対象", "Target")}</th>
+                  <th className="px-4 py-2.5 font-medium">{t("概要", "Summary")}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100">
+                {auditLogs.slice(0, 50).map((entry) => (
+                  <tr key={entry.id} className="hover:bg-zinc-50/60">
+                    <td className="px-4 py-2.5 font-mono text-zinc-500 whitespace-nowrap">
+                      {new Date(entry.createdAt).toLocaleString("ja-JP")}
+                    </td>
+                    <td className="px-4 py-2.5 text-zinc-800 whitespace-nowrap">
+                      {entry.actor}
+                    </td>
+                    <td className="px-4 py-2.5 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-medium font-mono bg-zinc-100 border border-zinc-200 text-zinc-700">
+                        {entry.action}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-[11px] text-zinc-600 whitespace-nowrap">
+                      {entry.targetId
+                        ? `${entry.targetType}:${entry.targetId}`
+                        : entry.targetType}
+                    </td>
+                    <td className="px-4 py-2.5 text-zinc-700 max-w-md truncate">
+                      {entry.summary}
                     </td>
                   </tr>
                 ))}

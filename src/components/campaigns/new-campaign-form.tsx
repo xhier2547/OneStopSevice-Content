@@ -32,6 +32,7 @@ import {
   type Platform,
 } from "@/types/domain";
 import { cn } from "@/lib/utils";
+import { buildUtmUrl } from "@/lib/utm";
 import { useLanguage } from "@/components/i18n/language-provider";
 
 interface LocalPreview {
@@ -119,6 +120,7 @@ export function NewCampaignForm() {
   const [rawBriefJp, setRawBriefJp] = useState("");
   const [campaignGoal, setCampaignGoal] = useState("");
   const [targetUrl, setTargetUrl] = useState("https://alt-design-office.tech");
+  const [enableUtm, setEnableUtm] = useState(true);
   const [fitMode, setFitMode] = useState<FitMode>("smart_crop");
   const [outputLanguage, setOutputLanguage] = useState<OutputLanguage>("auto");
   const [tone4E, setTone4E] = useState<Tone4EMode | "">("");
@@ -156,6 +158,7 @@ export function NewCampaignForm() {
     setRawBriefJp("");
     setCampaignGoal("");
     setTargetUrl("https://alt-design-office.tech");
+    setEnableUtm(true);
     setFitMode("smart_crop");
     setOutputLanguage("auto");
     setTone4E("");
@@ -327,6 +330,7 @@ export function NewCampaignForm() {
       formData.append("rawBriefJp", rawBriefJp.trim());
       formData.append("campaignGoal", campaignGoal.trim());
       formData.append("targetUrl", targetUrl.trim());
+      formData.append("enableUtm", enableUtm ? "true" : "false");
       formData.append("fitMode", fitMode);
       formData.append("outputLanguage", outputLanguage);
       if (tone4E) {
@@ -533,6 +537,23 @@ export function NewCampaignForm() {
                   placeholder="https://alt-design-office.tech/..."
                   className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm font-mono"
                 />
+                <label className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] text-zinc-600 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={enableUtm}
+                    onChange={(e) => setEnableUtm(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-zinc-300 accent-zinc-900"
+                  />
+                  <span>Auto-attach GA4 UTM tags (LI / X / FB)</span>
+                </label>
+                {enableUtm && targetUrl.trim() && (
+                  <p className="mt-1 truncate font-mono text-[10px] text-zinc-400">
+                    {buildUtmUrl(targetUrl.trim(), {
+                      platform: "linkedin",
+                      campaignTitle: title,
+                    })}
+                  </p>
+                )}
               </div>
             </div>
 

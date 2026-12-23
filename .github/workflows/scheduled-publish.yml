@@ -1,0 +1,22 @@
+name: Scheduled Publish
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+jobs:
+  run-scheduler:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger scheduler endpoint
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -n "$CRON_SECRET" ]; then
+            BODY="$(curl -fsS -H "Authorization: Bearer $CRON_SECRET" "https://onestopsevice-content.vercel.app/api/scheduler/run")"
+          else
+            BODY="$(curl -fsS "https://onestopsevice-content.vercel.app/api/scheduler/run")"
+          fi
+          echo "Scheduler response:"
+          echo "$BODY"

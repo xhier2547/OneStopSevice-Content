@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { recordAuditLog } from "@/lib/audit-store";
 import { getBrandGuidelines, saveBrandGuidelines } from "@/lib/brand-store";
 import { brandGuidelinesSchema } from "@/types/domain";
 
@@ -38,6 +39,12 @@ export async function PUT(request: Request) {
 
   try {
     const result = await saveBrandGuidelines(parsed.data);
+    await recordAuditLog({
+      action: "brand.updated",
+      targetType: "brand_guidelines",
+      targetId: result.data.id ?? null,
+      summary: `Updated brand guidelines: ${result.data.brandName}`,
+    });
     return NextResponse.json(result);
   } catch (err) {
     return NextResponse.json(

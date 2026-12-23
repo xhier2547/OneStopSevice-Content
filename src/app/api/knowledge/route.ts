@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { recordAuditLog } from "@/lib/audit-store";
 import {
   createKnowledgeItem,
   DATA_CLASSIFICATIONS,
@@ -42,6 +43,12 @@ export async function POST(request: Request) {
 
   try {
     const result = await createKnowledgeItem(parsed.data);
+    await recordAuditLog({
+      action: "knowledge.created",
+      targetType: "knowledge_item",
+      targetId: result.item.id,
+      summary: `Added [${result.item.classification}] ${result.item.title}`,
+    });
     return NextResponse.json(result, { status: 201 });
   } catch (err) {
     return NextResponse.json(

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { recordAuditLog } from "@/lib/audit-store";
 import { PLATFORMS, PUBLISH_STATUSES, type Platform } from "@/types/domain";
 import { updatePlatformPost } from "@/lib/campaign-store";
 import {
@@ -63,6 +64,16 @@ export async function PATCH(
   const updated = await updatePlatformPost(id, platform as Platform, patch);
   if (!updated) {
     return NextResponse.json({ error: "Post not found" }, { status: 404 });
+  }
+
+  if (patch.publishStatus === "approved") {
+    await recordAuditLog({
+      actor: patch.approvedBy ?? "team",
+      action: "post.approved",
+      targetType: "platform_post",
+      targetId: `${id}:${platform}`,
+      summary: `Approved ${platform} post for campaign ${id}`,
+    });
   }
 
   return NextResponse.json({

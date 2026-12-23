@@ -74,6 +74,7 @@ export async function POST(request: Request) {
   const rawBriefJp = String(formData.get("rawBriefJp") ?? "").trim();
   const campaignGoal = String(formData.get("campaignGoal") ?? "").trim() || null;
   const targetUrl = String(formData.get("targetUrl") ?? "").trim() || null;
+  const enableUtm = formData.get("enableUtm") !== "false";
   const fitModeRaw = String(formData.get("fitMode") ?? "smart_crop");
   const fitMode: FitMode = FIT_MODES.includes(fitModeRaw as FitMode)
     ? (fitModeRaw as FitMode)
@@ -258,6 +259,7 @@ export async function POST(request: Request) {
     platformAngles,
     approvedKnowledge,
     tone4E,
+    enableUtm,
     imageDescriptions: isVideoCampaign
       ? ["ショート動画 / リール素材"]
       : mediaAssets

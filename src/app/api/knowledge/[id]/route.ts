@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { recordAuditLog } from "@/lib/audit-store";
 import {
   DATA_CLASSIFICATIONS,
   deleteKnowledgeItem,
@@ -39,6 +40,12 @@ export async function PATCH(
   if (!updated) {
     return NextResponse.json({ error: "Item not found" }, { status: 404 });
   }
+  await recordAuditLog({
+    action: "knowledge.updated",
+    targetType: "knowledge_item",
+    targetId: id,
+    summary: `Updated knowledge item: ${updated.title}`,
+  });
   return NextResponse.json({ item: updated });
 }
 
@@ -51,5 +58,11 @@ export async function DELETE(
   if (!ok) {
     return NextResponse.json({ error: "Item not found" }, { status: 404 });
   }
+  await recordAuditLog({
+    action: "knowledge.deleted",
+    targetType: "knowledge_item",
+    targetId: id,
+    summary: `Deleted knowledge item (${id})`,
+  });
   return NextResponse.json({ deleted: true });
 }

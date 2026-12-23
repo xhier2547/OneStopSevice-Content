@@ -52,6 +52,7 @@
 - [x] **1-Click 3-Hook A/B Generator + `さらに表示` Fold-Line Indicator** (`/api/campaigns/[id]/posts/[platform]/hooks`): สร้างตัวเลือกเปิดเรื่อง 3 สไตล์ในคลิกเดียว พร้อมแถบตรวจความยาวบรรทัดเปิดก่อนถูกตัด `さらに表示 / 続きを読む` (LinkedIn / Instagram / Facebook)
 - [x] **Japan Peak Time Presets (`08:00 / 12:15 / 19:30 JST`) + JP Hashtag Mix Hint**: ปุ่มลัดตั้งเวลาโพสต์ช่วง Peak ของผู้ใช้ญี่ปุ่น (JST) และคำแนะนำสัดส่วนแฮชแท็ก (`Big 1–2 / Mid 2–3 / Brand 1`)
 - [x] **Japanese 景品表示法 (Ad-Law) Compliance Scanner** (0 AI Tokens): ตรวจจับคำโฆษณาเกินจริง/ต้องห้ามตามกฎหมายญี่ปุ่น (เช่น `絶対`, `必ず`, `100%`, `No.1`) ใน `src/lib/security-scanner.ts` และแจ้งเตือนใน `Review Studio` (ไม่บล็อกการ Approve)
+- [x] **Auto UTM Tracking Builder (GA4)** (`src/lib/utm.ts`, `New Campaign` toggle + per-platform UTM URLs for LI/X/FB)
 
 ### ยังไม่ได้ทำ `[ ]`
 - [ ] ตั้งค่า Cloudflare R2 Bucket เมื่อใช้พื้นที่เกิน Free Tier 1GB ของ Supabase Storage
@@ -94,8 +95,11 @@
 - [x] หน้า Connections Manager (`/settings/connections`) พร้อมคู่มือขอคีย์แบบ 2 ภาษา (JA/EN)
 
 - [x] **Auto-Refresh OAuth Token** (`src/lib/oauth-refresh.ts`, `/api/connections/[platform]/refresh`): เก็บ `refresh_token_enc` (X & LinkedIn), ต่ออายุอัตโนมัติใน Cron Scheduler และก่อนยิง Live Publish (เมื่อใกล้หมดอายุ ≤ 5 นาที) พร้อมปุ่ม `Refresh Token` ในหน้า Connections
+- [x] **GitHub Actions 15-Minute Auto-Scheduler** (`.github/workflows/scheduled-publish.yml` calling `/api/scheduler/run` every 15 min)
+- [x] **Team Audit Log** (`src/lib/audit-store.ts`, `supabase/migrations/0005_audit_logs.sql`, `/api/audit-logs`, Connections page table)
 
 ### ยังไม่ได้ทำ `[ ]`
+- [ ] **Discord / Slack Webhook Notifications** (เลื่อนไว้สำหรับรอบถัดไป)
 - [ ] ตั้งค่า OAuth App Env Vars (`META_APP_ID`/`SECRET`, `LINKEDIN_CLIENT_ID`/`SECRET`, `X_CLIENT_ID`/`SECRET`) ใน Vercel หากต้องการเปิดใช้ปุ่ม `1-Click OAuth`
 - [ ] ยื่นขอ Meta App Review / LinkedIn Marketing API สำหรับบัญชีบริษัท `alt-design-office.tech` และสลับ `APP_PUBLISH_MODE=live`
 

@@ -7,6 +7,7 @@ import {
 } from "@/types/domain";
 import { countXWeightedChars, X_MAX_WEIGHT } from "@/lib/x-text";
 import { TONE_4E_OPTIONS } from "@/lib/japanese-marketing";
+import { buildUtmUrl } from "@/lib/utm";
 import {
   detectImageFocalPointWithClaude,
   generatePlatformCopiesWithClaude,
@@ -480,6 +481,7 @@ export async function generatePlatformCopies(params: {
   platformAngles?: Partial<Record<Platform, string>>;
   approvedKnowledge?: string[];
   tone4E?: string;
+  enableUtm?: boolean;
 }): Promise<{
   results: Record<Platform, { captionJp: string; hashtags: string[] }>;
   aiSource: AiSource;
@@ -527,11 +529,17 @@ export async function generatePlatformCopies(params: {
       const angleLine = angle
         ? `\n  - Campaign-specific angle / context focus: ${angle}`
         : "";
+      const utmLine =
+        params.targetUrl?.trim() &&
+        params.enableUtm !== false &&
+        p !== "instagram"
+          ? `\n  - Preferred tracking URL for this platform (use when adding a link): ${buildUtmUrl(params.targetUrl.trim(), { platform: p, campaignTitle: params.title })}`
+          : "";
       return `- ${p} (${rule.label}):
   - Politeness/Tone: ${rule.politenessLevel}
   - Structure: ${rule.toneInstructionsJp}
   - Hashtag count: ${rule.hashtagMin}–${rule.hashtagMax}
-  - CTA rule: ${rule.ctaRuleJp}${angleLine}${exampleBlock}`;
+  - CTA rule: ${rule.ctaRuleJp}${angleLine}${utmLine}${exampleBlock}`;
     })
     .join("\n\n");
 
