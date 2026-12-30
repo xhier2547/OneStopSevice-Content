@@ -27,6 +27,7 @@ import {
   ImagePlus,
   Trash2,
   Crop,
+  Download,
 } from "lucide-react";
 import { VisualImageCropper } from "@/components/campaigns/visual-image-cropper";
 import type { CropRect } from "@/lib/media-processor";
@@ -77,11 +78,60 @@ export interface ReviewStudioInitialData {
   mediaVariants: MediaVariantWithUrl[];
 }
 
-const FIT_MODES: { value: FitMode; label: string }[] = [
-  { value: "smart_crop", label: "Smart Crop" },
-  { value: "blur_pad", label: "Blur Pad" },
-  { value: "solid_pad", label: "Solid Pad" },
+const FIT_MODES: {
+  value: FitMode;
+  label: string;
+  descJa: string;
+  descEn: string;
+}[] = [
+  {
+    value: "smart_crop",
+    label: "Smart Crop",
+    descJa: "主役・顔を中心に比率へ切り抜き（余白なし）",
+    descEn: "Crop around your subject to fill the frame (no borders)",
+  },
+  {
+    value: "blur_pad",
+    label: "Blur Pad",
+    descJa: "元画像を切らずに背景をぼかして自然に埋める",
+    descEn: "Keep full image with a soft blurred background behind it",
+  },
+  {
+    value: "solid_pad",
+    label: "Solid Pad",
+    descJa: "元画像を切らずに単色フレーム・余白で整える",
+    descEn: "Keep full image inside a clean solid-color frame",
+  },
 ];
+
+const FOCAL_ANCHOR_PRESETS = [
+  { id: "center", labelJa: "中央", labelEn: "Center", x: 0.5, y: 0.5 },
+  { id: "top", labelJa: "上 / 顔", labelEn: "Top / Face", x: 0.5, y: 0.2 },
+  { id: "left", labelJa: "左", labelEn: "Left", x: 0.2, y: 0.5 },
+  { id: "right", labelJa: "右", labelEn: "Right", x: 0.8, y: 0.5 },
+] as const;
+
+const BLUR_STRENGTH_PRESETS = [
+  { labelJa: "弱", labelEn: "Soft", value: 14 },
+  { labelJa: "標準", labelEn: "Medium", value: 28 },
+  { labelJa: "強", labelEn: "Strong", value: 44 },
+] as const;
+
+const BLUR_BRIGHTNESS_PRESETS = [
+  { labelJa: "暗め", labelEn: "Dark", value: 0.55 },
+  { labelJa: "標準", labelEn: "Balanced", value: 0.78 },
+  { labelJa: "明るめ", labelEn: "Bright", value: 1.0 },
+] as const;
+
+const SOLID_BG_SWATCHES = [
+  { label: "Light Gray", hex: "#f4f4f5" },
+  { label: "Pure White", hex: "#ffffff" },
+  { label: "Charcoal", hex: "#18181b" },
+  { label: "Warm Cream", hex: "#faf5ef" },
+  { label: "Soft Blue", hex: "#eef4ff" },
+] as const;
+
+const FRAME_MARGIN_PRESETS = [0, 4, 8, 14] as const;
 
 export function ReviewStudio({
   initialData,
@@ -105,6 +155,13 @@ export function ReviewStudio({
   );
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [cropperOpen, setCropperOpen] = useState(false);
+  const [downloadingAll, setDownloadingAll] = useState(false);
+  const [blurSigma, setBlurSigma] = useState<number>(28);
+  const [blurBrightness, setBlurBrightness] = useState<number>(0.78);
+  const [brandBgHex, setBrandBgHex] = useState<string>(
+    DEFAULT_BRAND_GUIDELINES.brandColors.background
+  );
+  const [padPercent, setPadPercent] = useState<number>(8);
   const addMediaInputRef = useRef<HTMLInputElement>(null);
   const [campaignTitle, setCampaignTitle] = useState(initialData.campaign.title);
   const [briefTitle, setBriefTitle] = useState(initialData.campaign.title);
@@ -798,6 +855,10 @@ export function ReviewStudio({
       cropRect?: CropRect;
       rotateDeg?: number;
       flipH?: boolean;
+      brandBgHex?: string;
+      padPercent?: number;
+      blurSigma?: number;
+      blurBrightness?: number;
     }
   ) {
     setRerenderingVariantId(variantId);
@@ -826,6 +887,25 @@ export function ReviewStudio({
       setNotice({ type: "error", text: "画像の更新中にエラーが発生しました。" });
     } finally {
       setRerenderingVariantId(null);
+    }
+  }
+
+  async function handleDownloadAllSelected() {
+    const targets = platformVariants.filter((v) => v.selected && v.url);
+    if (targets.length === 0) return;
+    setDownloadingAll(true);
+    try {
+      for (const variant of targets) {
+        const link = document.createElement("a");
+        link.href = `/api/campaigns/${initialData.campaign.id}/variants/${variant.id}/download`;
+        link.download = "";
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      }
+    } finally {
+      setDownloadingAll(false);
     }
   }
 
@@ -1318,7 +1398,34 @@ export function ReviewStudio({
               </button>
             </div>
             {leftTab === "media" && activeVariant && (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {activeVariant.url && (
+                  <a
+                    href={`/api/campaigns/${initialData.campaign.id}/variants/${activeVariant.id}/download`}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-emerald-200 bg-emerald-50 text-[11px] font-medium text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                  >
+                    <Download className="w-3 h-3" />
+                    {t("画像を保存", "Download")}
+                  </a>
+                )}
+                {selectedCount > 1 && (
+                  <button
+                    type="button"
+                    disabled={downloadingAll}
+                    onClick={() => void handleDownloadAllSelected()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-zinc-300 bg-white text-[11px] font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-50 cursor-pointer"
+                  >
+                    {downloadingAll ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Download className="w-3 h-3" />
+                    )}
+                    {t(
+                      `選択中(${selectedCount}枚)を保存`,
+                      `Download All (${selectedCount})`
+                    )}
+                  </button>
+                )}
                 {!isVideoCampaign && activeAsset?.url && (
                   <button
                     type="button"
@@ -1490,32 +1597,203 @@ export function ReviewStudio({
 
           {/* Fit mode & Ratio controls */}
           {activeVariant && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-zinc-100">
-              <div className="space-y-1.5">
-                <span className="text-xs font-medium text-zinc-700">
-                  Fit Mode
-                </span>
-                <div className="flex gap-1.5">
-                  {FIT_MODES.map((m) => (
-                    <button
-                      key={m.value}
-                      type="button"
-                      disabled={rerenderingVariantId === activeVariant.id}
-                      onClick={() =>
-                        patchVariant(activeVariant.id, { fitMode: m.value })
-                      }
-                      className={cn(
-                        "flex-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer",
-                        activeVariant.fitMode === m.value
-                          ? "bg-zinc-900 text-white border-zinc-900"
-                          : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50"
-                      )}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
+            <div className="space-y-4 pt-3 border-t border-zinc-100">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-zinc-700">
+                    Fit Mode
+                  </span>
+                  <span className="text-[11px] text-zinc-500">
+                    {t(
+                      "SNS比率に画像をどう合わせるかを選択",
+                      "Choose how your image fits the platform ratio"
+                    )}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {FIT_MODES.map((m) => {
+                    const isSelected = activeVariant.fitMode === m.value;
+                    return (
+                      <button
+                        key={m.value}
+                        type="button"
+                        disabled={rerenderingVariantId === activeVariant.id}
+                        onClick={() =>
+                          patchVariant(activeVariant.id, { fitMode: m.value })
+                        }
+                        className={cn(
+                          "text-left rounded-lg border px-3 py-2 transition-colors cursor-pointer space-y-0.5",
+                          isSelected
+                            ? "bg-zinc-900 text-white border-zinc-900"
+                            : "bg-white text-zinc-800 border-zinc-200 hover:bg-zinc-50"
+                        )}
+                      >
+                        <div className="text-xs font-semibold">{m.label}</div>
+                        <div
+                          className={cn(
+                            "text-[10px] leading-snug",
+                            isSelected ? "text-zinc-300" : "text-zinc-500"
+                          )}
+                        >
+                          {locale === "en" ? m.descEn : m.descJa}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
+
+              {/* Mode-specific creative controls (images) */}
+              {!isVideoCampaign && activeVariant.fitMode === "blur_pad" && (
+                <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3 space-y-3">
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-medium text-zinc-700">
+                      {t("背景のぼかし強度", "Blur Strength")}
+                    </span>
+                    <div className="flex gap-1.5">
+                      {BLUR_STRENGTH_PRESETS.map((preset) => (
+                        <button
+                          key={preset.value}
+                          type="button"
+                          disabled={rerenderingVariantId === activeVariant.id}
+                          onClick={() => {
+                            setBlurSigma(preset.value);
+                            void patchVariant(activeVariant.id, {
+                              blurSigma: preset.value,
+                              blurBrightness,
+                            });
+                          }}
+                          className={cn(
+                            "flex-1 px-2.5 py-1.5 rounded-md border text-[11px] font-medium transition-colors cursor-pointer",
+                            blurSigma === preset.value
+                              ? "bg-zinc-900 text-white border-zinc-900"
+                              : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100"
+                          )}
+                        >
+                          {locale === "en" ? preset.labelEn : preset.labelJa}{" "}
+                          <span className="font-mono opacity-75">
+                            {preset.value}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-medium text-zinc-700">
+                      {t("背景の明るさ", "Background Brightness")}
+                    </span>
+                    <div className="flex gap-1.5">
+                      {BLUR_BRIGHTNESS_PRESETS.map((preset) => (
+                        <button
+                          key={preset.value}
+                          type="button"
+                          disabled={rerenderingVariantId === activeVariant.id}
+                          onClick={() => {
+                            setBlurBrightness(preset.value);
+                            void patchVariant(activeVariant.id, {
+                              blurSigma,
+                              blurBrightness: preset.value,
+                            });
+                          }}
+                          className={cn(
+                            "flex-1 px-2.5 py-1.5 rounded-md border text-[11px] font-medium transition-colors cursor-pointer",
+                            Math.abs(blurBrightness - preset.value) < 0.01
+                              ? "bg-zinc-900 text-white border-zinc-900"
+                              : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100"
+                          )}
+                        >
+                          {locale === "en" ? preset.labelEn : preset.labelJa}{" "}
+                          <span className="font-mono opacity-75">
+                            {preset.value}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {!isVideoCampaign && activeVariant.fitMode === "solid_pad" && (
+                <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3 space-y-3">
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-medium text-zinc-700">
+                      {t("フレーム背景色", "Background Color")}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {SOLID_BG_SWATCHES.map((swatch) => (
+                        <button
+                          key={swatch.hex}
+                          type="button"
+                          disabled={rerenderingVariantId === activeVariant.id}
+                          title={`${swatch.label} (${swatch.hex})`}
+                          onClick={() => {
+                            setBrandBgHex(swatch.hex);
+                            void patchVariant(activeVariant.id, {
+                              brandBgHex: swatch.hex,
+                              padPercent,
+                            });
+                          }}
+                          className={cn(
+                            "w-7 h-7 rounded-full border-2 transition-transform cursor-pointer",
+                            brandBgHex.toLowerCase() ===
+                              swatch.hex.toLowerCase()
+                              ? "border-zinc-900 scale-110 ring-2 ring-zinc-900/20"
+                              : "border-zinc-300 hover:scale-105"
+                          )}
+                          style={{ backgroundColor: swatch.hex }}
+                        />
+                      ))}
+                      <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-zinc-200 bg-white text-[11px] font-mono text-zinc-700 cursor-pointer">
+                        <input
+                          type="color"
+                          value={brandBgHex}
+                          onChange={(e) => {
+                            const hex = e.target.value;
+                            setBrandBgHex(hex);
+                          }}
+                          onBlur={(e) => {
+                            void patchVariant(activeVariant.id, {
+                              brandBgHex: e.target.value,
+                              padPercent,
+                            });
+                          }}
+                          className="w-4 h-4 rounded border-0 p-0 cursor-pointer bg-transparent"
+                        />
+                        {brandBgHex.toUpperCase()}
+                      </label>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-medium text-zinc-700">
+                      {t("フレーム余白（Margin）", "Frame Margin")}
+                    </span>
+                    <div className="flex gap-1.5">
+                      {FRAME_MARGIN_PRESETS.map((pct) => (
+                        <button
+                          key={pct}
+                          type="button"
+                          disabled={rerenderingVariantId === activeVariant.id}
+                          onClick={() => {
+                            setPadPercent(pct);
+                            void patchVariant(activeVariant.id, {
+                              brandBgHex,
+                              padPercent: pct,
+                            });
+                          }}
+                          className={cn(
+                            "flex-1 px-2.5 py-1.5 rounded-md border text-[11px] font-mono font-medium transition-colors cursor-pointer",
+                            padPercent === pct
+                              ? "bg-zinc-900 text-white border-zinc-900"
+                              : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100"
+                          )}
+                        >
+                          {pct}%
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="space-y-1.5">
                 <span className="text-xs font-medium text-zinc-700">
@@ -1637,7 +1915,7 @@ export function ReviewStudio({
                 </div>
               </div>
             ) : (
-              <div className="space-y-2 pt-3 border-t border-zinc-100">
+              <div className="space-y-2.5 pt-3 border-t border-zinc-100">
                 <div className="flex items-center justify-between text-xs">
                   <span className="inline-flex items-center gap-1.5 font-medium text-zinc-700">
                     <Crosshair className="w-3.5 h-3.5" />
@@ -1650,6 +1928,34 @@ export function ReviewStudio({
                     ({Math.round(activeVariant.focalX * 100)}%,{" "}
                     {Math.round(activeVariant.focalY * 100)}%)
                   </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {FOCAL_ANCHOR_PRESETS.map((anchor) => {
+                    const isSelected =
+                      Math.abs(activeVariant.focalX - anchor.x) < 0.08 &&
+                      Math.abs(activeVariant.focalY - anchor.y) < 0.08;
+                    return (
+                      <button
+                        key={anchor.id}
+                        type="button"
+                        disabled={rerenderingVariantId === activeVariant.id}
+                        onClick={() =>
+                          void patchVariant(activeVariant.id, {
+                            focalX: anchor.x,
+                            focalY: anchor.y,
+                          })
+                        }
+                        className={cn(
+                          "px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors cursor-pointer",
+                          isSelected
+                            ? "bg-zinc-900 text-white border-zinc-900"
+                            : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50"
+                        )}
+                      >
+                        {locale === "en" ? anchor.labelEn : anchor.labelJa}
+                      </button>
+                    );
+                  })}
                 </div>
                 <div
                   onClick={handleFocalClick}

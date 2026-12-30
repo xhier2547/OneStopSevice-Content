@@ -63,6 +63,9 @@ export interface ProcessImageParams {
   focalX: number;
   focalY: number;
   brandBgHex?: string;
+  padPercent?: number;
+  blurSigma?: number;
+  blurBrightness?: number;
   cropRect?: CropRect;
   rotateDeg?: number;
   flipH?: boolean;
@@ -133,10 +136,20 @@ export async function processImageVariant(
   const { width: targetW, height: targetH } = target;
 
   if (params.fitMode === "blur_pad") {
+    const blurSigma =
+      typeof params.blurSigma === "number" && Number.isFinite(params.blurSigma)
+        ? Math.max(8, Math.min(50, params.blurSigma))
+        : 28;
+    const blurBrightness =
+      typeof params.blurBrightness === "number" &&
+      Number.isFinite(params.blurBrightness)
+        ? Math.max(0.45, Math.min(1.15, params.blurBrightness))
+        : 0.78;
+
     const background = await sharp(normalized)
       .resize(targetW, targetH, { fit: "cover", position: "center" })
-      .blur(28)
-      .modulate({ brightness: 0.78 })
+      .blur(blurSigma)
+      .modulate({ brightness: blurBrightness })
       .toBuffer();
 
     const foreground = await sharp(normalized)
@@ -152,8 +165,14 @@ export async function processImageVariant(
   }
 
   if (params.fitMode === "solid_pad") {
+    const padPercent =
+      typeof params.padPercent === "number" && Number.isFinite(params.padPercent)
+        ? Math.max(0, Math.min(20, params.padPercent))
+        : 8;
+    const scale = 1 - padPercent / 100;
+
     const foreground = await sharp(normalized)
-      .resize(Math.round(targetW * 0.92), Math.round(targetH * 0.92), {
+      .resize(Math.round(targetW * scale), Math.round(targetH * scale), {
         fit: "inside",
         withoutEnlargement: false,
       })

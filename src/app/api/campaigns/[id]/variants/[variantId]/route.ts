@@ -40,6 +40,13 @@ const patchVariantSchema = z.object({
     .optional(),
   rotateDeg: z.number().min(-180).max(180).optional(),
   flipH: z.boolean().optional(),
+  brandBgHex: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional(),
+  padPercent: z.number().min(0).max(20).optional(),
+  blurSigma: z.number().min(8).max(50).optional(),
+  blurBrightness: z.number().min(0.45).max(1.15).optional(),
 });
 
 export async function PATCH(
@@ -77,7 +84,11 @@ export async function PATCH(
   const hasVisualTransform =
     patch.cropRect !== undefined ||
     patch.rotateDeg !== undefined ||
-    patch.flipH !== undefined;
+    patch.flipH !== undefined ||
+    patch.brandBgHex !== undefined ||
+    patch.padPercent !== undefined ||
+    patch.blurSigma !== undefined ||
+    patch.blurBrightness !== undefined;
   const needsRerender =
     hasVisualTransform ||
     (patch.fitMode !== undefined && patch.fitMode !== existing.fitMode) ||
@@ -130,7 +141,11 @@ export async function PATCH(
         fitMode: patch.fitMode ?? existing.fitMode,
         focalX: patch.focalX ?? existing.focalX,
         focalY: patch.focalY ?? existing.focalY,
-        brandBgHex: DEFAULT_BRAND_GUIDELINES.brandColors.background,
+        brandBgHex:
+          patch.brandBgHex ?? DEFAULT_BRAND_GUIDELINES.brandColors.background,
+        padPercent: patch.padPercent,
+        blurSigma: patch.blurSigma,
+        blurBrightness: patch.blurBrightness,
         cropRect: patch.cropRect,
         rotateDeg: patch.rotateDeg,
         flipH: patch.flipH,

@@ -1,6 +1,6 @@
 # Progress Checklist — `alt-design-office.tech` AI Marketing Content Hub
 
-อัปเดตล่าสุด: **2026-12-24** (Production Live บน Vercel + Supabase PostgreSQL/Storage)
+อัปเดตล่าสุด: **2026-12-30** (Production Live บน Vercel + Supabase PostgreSQL/Storage)
 
 - Production URL: `https://onestopsevice-content.vercel.app/`
 - GitHub Repo: `https://github.com/xhier2547/OneStopSevice-Content.git`
@@ -74,6 +74,7 @@
 - [x] **Calendar Drag & Drop Rescheduling**: ลากวางการ์ดโพสต์ที่ตั้งเวลาไว้บนปฏิทินเพื่อเปลี่ยนวันโพสต์ได้โดยตรง (คงเวลาเดิมไว้)
 - [x] **Review Studio Image Management (`/api/campaigns/[id]/media`)**: อัปโหลดรูปเพิ่มเติม, ลบรูป, เรียงลำดับรูป (`←`/`→`), และ **Interactive Visual Image Cropper** (ลากมุมกรอบครอป, `Free / Original / 1:1 / 4:5 / 3:4 / 4:3 / 16:9 / 9:16`, หมุน 90°, สไลเดอร์ปรับเอียง `-45°..+45°`, และพลิกซ้าย-ขวา) ประมวลผลจริงด้วย Sharp
 - [x] **Manual Caption Mode vs AI Generate Mode**: สลับเลือกระหว่างให้ AI เจนจากบรีฟ หรือเขียนแคปชัน + Hashtags เอง (ข้ามการเรียก AI copy & Vision 100%, 0 tokens)
+- [x] **Fit Mode Creative Controls & 1-Click Image Export (`/api/campaigns/[id]/variants/[variantId]/download`)**: เพิ่มคำอธิบาย JA/EN ชัดเจนสำหรับ `Smart Crop`, `Blur Pad`, `Solid Pad`, ปุ่มลัด **Focal Point Presets** (`Center`, `Top / Face`, `Left`, `Right`), ตัวปรับ **Blur Strength / Background Brightness**, ตัวเลือก **Frame Background Color Swatches + Color Picker + Frame Margin (`0% / 4% / 8% / 14%`)**, และปุ่ม **Download / Download All Selected** แบบทีละไฟล์ (ไม่สร้าง `.zip` อัตโนมัติ)
 
 ### ยังไม่ได้ทำ `[ ]`
 - *(ครบทุกฟีเจอร์หลักใน Phase 3 แล้ว)*
