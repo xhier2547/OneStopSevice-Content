@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Check,
   FlipHorizontal2,
@@ -91,6 +91,21 @@ export function VisualImageCropper({
   const [baseRotate, setBaseRotate] = useState(0); // multiples of 90
   const [straighten, setStraighten] = useState(0); // -45..+45
   const [flipH, setFlipH] = useState(false);
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape" && !saving) {
+        onCancel();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [onCancel, saving]);
 
   const dragStateRef = useRef<{
     mode: DragMode;
@@ -202,7 +217,12 @@ export function VisualImageCropper({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/95 text-white flex flex-col">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cropper-modal-title"
+      className="fixed inset-0 z-50 bg-black/95 text-white flex flex-col"
+    >
       {/* Top Action Bar */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
         <button
@@ -216,7 +236,7 @@ export function VisualImageCropper({
         </button>
 
         <div className="text-center">
-          <div className="text-sm font-semibold">
+          <div id="cropper-modal-title" className="text-sm font-semibold">
             {t("切り抜き・回転", "Crop & Adjust")}
           </div>
           <div className="text-[11px] text-zinc-400">
@@ -346,6 +366,7 @@ export function VisualImageCropper({
             type="button"
             onClick={() => setBaseRotate((r) => (r + 90) % 360)}
             className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center shrink-0 cursor-pointer"
+            aria-label={t("90°回転", "Rotate 90 degrees")}
             title={t("90°回転", "Rotate 90°")}
           >
             <RotateCw className="w-4 h-4" />
@@ -361,6 +382,7 @@ export function VisualImageCropper({
               max={45}
               step={1}
               value={straighten}
+              aria-label={t("傾き補正", "Straighten angle")}
               onChange={(e) => setStraighten(Number(e.target.value))}
               className="w-full accent-amber-400 cursor-pointer"
             />
@@ -369,6 +391,8 @@ export function VisualImageCropper({
           <button
             type="button"
             onClick={() => setFlipH((v) => !v)}
+            aria-label={t("左右反転", "Flip horizontal")}
+            aria-pressed={flipH}
             className={cn(
               "w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-colors",
               flipH
@@ -389,6 +413,7 @@ export function VisualImageCropper({
               <button
                 key={item.id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => handleSelectPreset(item.id)}
                 className={cn(
                   "min-w-[64px] h-[60px] px-2 rounded-xl border flex flex-col items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors",

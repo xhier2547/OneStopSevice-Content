@@ -16,6 +16,8 @@ import {
   Languages,
   LogOut,
   User,
+  Menu,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLanguage } from "@/components/i18n/language-provider";
@@ -79,11 +81,17 @@ const NAV_ITEMS = [
   },
 ];
 
-function SidebarNavLinks({ pathname }: { pathname: string | null }) {
+function SidebarNavLinks({
+  pathname,
+  onNavigate,
+}: {
+  pathname: string | null;
+  onNavigate?: () => void;
+}) {
   const { locale } = useLanguage();
 
   return (
-    <nav className="p-3 space-y-1">
+    <nav aria-label="Main navigation" className="p-3 space-y-1">
       {NAV_ITEMS.map((item) => {
         const Icon = item.icon;
         const isActive =
@@ -94,6 +102,8 @@ function SidebarNavLinks({ pathname }: { pathname: string | null }) {
           <Link
             key={item.href}
             href={item.href}
+            aria-current={isActive ? "page" : undefined}
+            onClick={onNavigate}
             className={cn(
               "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors",
               isActive
@@ -107,7 +117,7 @@ function SidebarNavLinks({ pathname }: { pathname: string | null }) {
               <span
                 className={cn(
                   "text-[10px]",
-                  isActive ? "text-zinc-300" : "text-zinc-400"
+                  isActive ? "text-zinc-300" : "text-zinc-500"
                 )}
               >
                 {locale === "en" ? item.subEn : item.subJa}
@@ -120,9 +130,9 @@ function SidebarNavLinks({ pathname }: { pathname: string | null }) {
   );
 }
 
-function SidebarNav() {
+function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
-  return <SidebarNavLinks pathname={pathname} />;
+  return <SidebarNavLinks pathname={pathname} onNavigate={onNavigate} />;
 }
 
 function SidebarUserSection({
@@ -206,6 +216,16 @@ function AppShellInner({
 }: AppShellProps & { isLoginPage: boolean }) {
   const { locale, setLocale, t } = useLanguage();
   const isDryRun = publishMode !== "live";
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setMobileOpen(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
 
   if (isLoginPage) {
     return (
@@ -215,13 +235,12 @@ function AppShellInner({
     );
   }
 
-  return (
-    <div className="min-h-screen flex bg-zinc-50 text-zinc-900">
-      {/* Sidebar */}
-      <aside className="w-64 shrink-0 border-r border-zinc-200 bg-white flex flex-col justify-between sticky top-0 h-screen">
-        <div>
-          <div className="px-5 py-5 border-b border-zinc-100 space-y-3">
-            <Link href="/" className="block group">
+  const sidebarContent = (onNavigate?: () => void) => (
+    <>
+      <div>
+        <div className="px-5 py-5 border-b border-zinc-100 space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <Link href="/" onClick={onNavigate} className="block group">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-zinc-900 text-white flex items-center justify-center text-xs font-semibold tracking-tight">
                   alt
@@ -236,125 +255,227 @@ function AppShellInner({
                 </div>
               </div>
             </Link>
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={onNavigate}
+                aria-label={t("メニューを閉じる", "Close navigation menu")}
+                className="p-1.5 rounded-md text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 lg:hidden cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            )}
+          </div>
 
-            {/* Language Switcher */}
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <span className="inline-flex items-center gap-1.5 text-[11px] text-zinc-500">
-                <Languages className="w-3.5 h-3.5" />
-                {t("言語", "Language")}
-              </span>
-              <div className="inline-flex rounded-md border border-zinc-200 bg-zinc-50 p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setLocale("ja")}
-                  className={cn(
-                    "px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer",
-                    locale === "ja"
-                      ? "bg-zinc-900 text-white"
-                      : "text-zinc-600 hover:text-zinc-900"
-                  )}
-                >
-                  日本語
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLocale("en")}
-                  className={cn(
-                    "px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer",
-                    locale === "en"
-                      ? "bg-zinc-900 text-white"
-                      : "text-zinc-600 hover:text-zinc-900"
-                  )}
-                >
-                  EN
-                </button>
-              </div>
+          {/* Language Switcher */}
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <span className="inline-flex items-center gap-1.5 text-[11px] text-zinc-500">
+              <Languages className="w-3.5 h-3.5" />
+              {t("言語", "Language")}
+            </span>
+            <div className="inline-flex rounded-md border border-zinc-200 bg-zinc-50 p-0.5">
+              <button
+                type="button"
+                aria-pressed={locale === "ja"}
+                onClick={() => setLocale("ja")}
+                className={cn(
+                  "px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer",
+                  locale === "ja"
+                    ? "bg-zinc-900 text-white"
+                    : "text-zinc-600 hover:text-zinc-900"
+                )}
+              >
+                日本語
+              </button>
+              <button
+                type="button"
+                aria-pressed={locale === "en"}
+                onClick={() => setLocale("en")}
+                className={cn(
+                  "px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer",
+                  locale === "en"
+                    ? "bg-zinc-900 text-white"
+                    : "text-zinc-600 hover:text-zinc-900"
+                )}
+              >
+                EN
+              </button>
             </div>
           </div>
-
-          <Suspense fallback={<SidebarNavLinks pathname={null} />}>
-            <SidebarNav />
-          </Suspense>
         </div>
 
-        {/* Environment status footer */}
-        <div className="p-4 border-t border-zinc-100 space-y-2.5 bg-zinc-50/60">
-          <div className="flex items-center justify-between text-xs">
-            <span className="inline-flex items-center gap-1.5 text-zinc-600">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              {t("配信モード", "Publish Mode")}
-            </span>
-            <span
-              className={cn(
-                "px-2 py-0.5 rounded-full font-medium text-[10px] tracking-wide uppercase",
-                isDryRun
-                  ? "bg-amber-100 text-amber-800 border border-amber-200"
-                  : "bg-emerald-100 text-emerald-800 border border-emerald-200"
-              )}
-            >
-              {isDryRun ? "Dry-Run" : "Live"}
-            </span>
-          </div>
+        <Suspense
+          fallback={<SidebarNavLinks pathname={null} onNavigate={onNavigate} />}
+        >
+          <SidebarNav onNavigate={onNavigate} />
+        </Suspense>
+      </div>
 
-          <div className="flex items-center justify-between text-xs">
-            <span className="inline-flex items-center gap-1.5 text-zinc-600">
-              <Database className="w-3.5 h-3.5" />
-              Supabase
-            </span>
-            <span
-              className={cn(
-                "inline-flex items-center gap-1 text-[11px] font-medium",
-                supabaseConfigured ? "text-emerald-700" : "text-zinc-500"
-              )}
-            >
-              <span
-                className={cn(
-                  "w-1.5 h-1.5 rounded-full",
-                  supabaseConfigured ? "bg-emerald-500" : "bg-zinc-400"
-                )}
-              />
-              {supabaseConfigured
-                ? t("接続済み", "Connected")
-                : t("ローカル", "Fallback")}
-            </span>
-          </div>
+      {/* Environment status footer */}
+      <div className="p-4 border-t border-zinc-100 space-y-2.5 bg-zinc-50/60">
+        <div className="flex items-center justify-between text-xs">
+          <span className="inline-flex items-center gap-1.5 text-zinc-600">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            {t("配信モード", "Publish Mode")}
+          </span>
+          <span
+            className={cn(
+              "px-2 py-0.5 rounded-full font-medium text-[10px] tracking-wide uppercase",
+              isDryRun
+                ? "bg-amber-100 text-amber-800 border border-amber-200"
+                : "bg-emerald-100 text-emerald-800 border border-emerald-200"
+            )}
+          >
+            {isDryRun ? "Dry-Run" : "Live"}
+          </span>
+        </div>
 
-          <div className="flex items-center justify-between text-xs">
-            <span className="inline-flex items-center gap-1.5 text-zinc-600">
-              <HardDrive className="w-3.5 h-3.5" />
-              Storage
-            </span>
+        <div className="flex items-center justify-between text-xs">
+          <span className="inline-flex items-center gap-1.5 text-zinc-600">
+            <Database className="w-3.5 h-3.5" />
+            Supabase
+          </span>
+          <span
+            className={cn(
+              "inline-flex items-center gap-1 text-[11px] font-medium",
+              supabaseConfigured ? "text-emerald-700" : "text-zinc-500"
+            )}
+          >
             <span
               className={cn(
-                "inline-flex items-center gap-1 text-[11px] font-medium",
+                "w-1.5 h-1.5 rounded-full",
+                supabaseConfigured ? "bg-emerald-500" : "bg-zinc-400"
+              )}
+            />
+            {supabaseConfigured
+              ? t("接続済み", "Connected")
+              : t("ローカル", "Fallback")}
+          </span>
+        </div>
+
+        <div className="flex items-center justify-between text-xs">
+          <span className="inline-flex items-center gap-1.5 text-zinc-600">
+            <HardDrive className="w-3.5 h-3.5" />
+            Storage
+          </span>
+          <span
+            className={cn(
+              "inline-flex items-center gap-1 text-[11px] font-medium",
+              r2Configured || supabaseConfigured
+                ? "text-emerald-700"
+                : "text-zinc-500"
+            )}
+          >
+            <span
+              className={cn(
+                "w-1.5 h-1.5 rounded-full",
                 r2Configured || supabaseConfigured
-                  ? "text-emerald-700"
-                  : "text-zinc-500"
+                  ? "bg-emerald-500"
+                  : "bg-zinc-400"
+              )}
+            />
+            {r2Configured
+              ? "R2"
+              : supabaseConfigured
+                ? "Supabase"
+                : t("ローカル", "Local")}
+          </span>
+        </div>
+
+        <SidebarUserSection supabaseConfigured={supabaseConfigured} />
+      </div>
+    </>
+  );
+
+  return (
+    <div className="min-h-screen flex flex-col lg:flex-row bg-zinc-50 text-zinc-900">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-zinc-900 focus:px-3 focus:py-2 focus:text-xs focus:font-medium focus:text-white"
+      >
+        {t("本文へスキップ", "Skip to main content")}
+      </a>
+
+      {/* Mobile / Tablet Sticky Header */}
+      <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-zinc-200 bg-white/95 backdrop-blur px-4 py-3">
+        <Link href="/" className="flex items-center gap-2 min-w-0">
+          <div className="w-7 h-7 rounded-md bg-zinc-900 text-white flex items-center justify-center text-[11px] font-semibold shrink-0">
+            alt
+          </div>
+          <span className="text-sm font-semibold text-zinc-900 truncate">
+            alt-design-office
+          </span>
+        </Link>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="inline-flex rounded-md border border-zinc-200 bg-zinc-50 p-0.5">
+            <button
+              type="button"
+              aria-pressed={locale === "ja"}
+              onClick={() => setLocale("ja")}
+              className={cn(
+                "px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer",
+                locale === "ja"
+                  ? "bg-zinc-900 text-white"
+                  : "text-zinc-600 hover:text-zinc-900"
               )}
             >
-              <span
-                className={cn(
-                  "w-1.5 h-1.5 rounded-full",
-                  r2Configured || supabaseConfigured
-                    ? "bg-emerald-500"
-                    : "bg-zinc-400"
-                )}
-              />
-              {r2Configured
-                ? "R2"
-                : supabaseConfigured
-                  ? "Supabase"
-                  : t("ローカル", "Local")}
-            </span>
+              JP
+            </button>
+            <button
+              type="button"
+              aria-pressed={locale === "en"}
+              onClick={() => setLocale("en")}
+              className={cn(
+                "px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer",
+                locale === "en"
+                  ? "bg-zinc-900 text-white"
+                  : "text-zinc-600 hover:text-zinc-900"
+              )}
+            >
+              EN
+            </button>
           </div>
-
-          <SidebarUserSection supabaseConfigured={supabaseConfigured} />
+          <button
+            type="button"
+            aria-label={t("ナビゲーションを開く", "Open navigation menu")}
+            aria-expanded={mobileOpen}
+            onClick={() => setMobileOpen(true)}
+            className="p-2 rounded-lg border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+          >
+            <Menu className="w-4 h-4" />
+          </button>
         </div>
+      </header>
+
+      {/* Mobile Slide-Over Drawer */}
+      {mobileOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t("ナビゲーションメニュー", "Navigation menu")}
+          className="fixed inset-0 z-50 lg:hidden flex"
+        >
+          <div
+            className="fixed inset-0 bg-black/40"
+            onClick={() => setMobileOpen(false)}
+          />
+          <aside className="relative z-10 w-72 max-w-[85vw] h-full bg-white border-r border-zinc-200 flex flex-col justify-between overflow-y-auto shadow-xl">
+            {sidebarContent(() => setMobileOpen(false))}
+          </aside>
+        </div>
+      )}
+
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:flex w-64 shrink-0 border-r border-zinc-200 bg-white flex-col justify-between sticky top-0 h-screen">
+        {sidebarContent()}
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 min-w-0">
-        <div className="max-w-6xl mx-auto px-6 py-8 md:px-10">{children}</div>
+      <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 outline-none">
+        <div className="max-w-6xl mx-auto px-4 py-6 sm:px-6 md:px-10 md:py-8">
+          {children}
+        </div>
       </main>
     </div>
   );

@@ -1056,6 +1056,8 @@ export function ReviewStudio({
 
             {notice && (
               <div
+                role={notice.type === "error" ? "alert" : "status"}
+                aria-live="polite"
                 className={cn(
                   "flex items-center gap-2 rounded-xl border px-4 py-3 text-sm",
                   notice.type === "success"
@@ -1416,6 +1418,8 @@ export function ReviewStudio({
 
       {notice && (
         <div
+          role={notice.type === "error" ? "alert" : "status"}
+          aria-live="polite"
           className={cn(
             "flex items-center gap-2 rounded-xl border px-4 py-3 text-sm",
             notice.type === "success"
@@ -1623,7 +1627,7 @@ export function ReviewStudio({
                 </span>
                 <div className="flex items-center gap-2">
                   {platformVariants.length > 1 && (
-                    <span className="text-[11px] text-zinc-400">
+                    <span className="text-[11px] text-zinc-500">
                       {t("ドラッグで並び替え可", "Drag to reorder")}
                     </span>
                   )}
@@ -1747,6 +1751,7 @@ export function ReviewStudio({
                           disabled={uploadingMedia}
                           onClick={() => void handleDeleteAsset(variant.mediaAssetId)}
                           className="p-0.5 rounded border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-30 cursor-pointer"
+                          aria-label={t(`画像${idx + 1}を削除`, `Remove image ${idx + 1}`)}
                           title={t("画像を削除", "Remove image")}
                         >
                           <Trash2 className="w-2.5 h-2.5" />
@@ -1760,6 +1765,7 @@ export function ReviewStudio({
                           disabled={idx === 0}
                           onClick={() => void handleReorderVariant(idx, -1)}
                           className="flex-1 py-0.5 rounded border border-zinc-200 text-[10px] text-zinc-600 hover:bg-zinc-100 disabled:opacity-30 cursor-pointer"
+                          aria-label={t(`画像${idx + 1}を左へ移動`, `Move image ${idx + 1} left`)}
                           title={t("左へ移動", "Move left")}
                         >
                           ←
@@ -1769,6 +1775,7 @@ export function ReviewStudio({
                           disabled={idx === platformVariants.length - 1}
                           onClick={() => void handleReorderVariant(idx, 1)}
                           className="flex-1 py-0.5 rounded border border-zinc-200 text-[10px] text-zinc-600 hover:bg-zinc-100 disabled:opacity-30 cursor-pointer"
+                          aria-label={t(`画像${idx + 1}を右へ移動`, `Move image ${idx + 1} right`)}
                           title={t("右へ移動", "Move right")}
                         >
                           →
@@ -2551,12 +2558,13 @@ export function ReviewStudio({
                   {tag}
                   <button
                     type="button"
+                    aria-label={t(`${tag}を削除`, `Remove ${tag}`)}
                     onClick={() =>
                       updateLocalPost({
                         hashtags: currentPost.hashtags.filter((t) => t !== tag),
                       })
                     }
-                    className="text-zinc-400 hover:text-zinc-800 cursor-pointer"
+                    className="text-zinc-500 hover:text-zinc-900 cursor-pointer"
                   >
                     <X className="w-3 h-3" />
                   </button>

@@ -193,6 +193,8 @@ export function LoginForm({
 
           {notice && (
             <div
+              role={notice.type === "error" ? "alert" : "status"}
+              aria-live="polite"
               className={cn(
                 "flex items-center gap-2 rounded-lg border px-3 py-2 text-xs",
                 notice.type === "success"
@@ -210,10 +212,14 @@ export function LoginForm({
           )}
 
           <div>
-            <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+            <label
+              htmlFor="login-identifier"
+              className="block text-xs font-medium text-zinc-700 mb-1.5"
+            >
               {t("ユーザー名 / メールアドレス", "Username or Email")}
             </label>
             <input
+              id="login-identifier"
               type="text"
               autoComplete="username"
               value={identifier}
@@ -222,17 +228,21 @@ export function LoginForm({
               className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900"
             />
             {identifier.trim() && !identifier.includes("@") && (
-              <p className="text-[11px] text-zinc-400 mt-1 font-mono">
+              <p className="text-[11px] text-zinc-500 mt-1 font-mono">
                 → {normalizeIdentifierToEmail(identifier)}
               </p>
             )}
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+            <label
+              htmlFor="login-password"
+              className="block text-xs font-medium text-zinc-700 mb-1.5"
+            >
               {t("パスワード", "Password")}
             </label>
             <input
+              id="login-password"
               type="password"
               autoComplete={
                 mode === "signup" ? "new-password" : "current-password"
@@ -259,7 +269,7 @@ export function LoginForm({
               : t("アカウント作成", "Create Account")}
           </button>
 
-          <div className="flex items-center justify-center gap-1.5 text-[11px] text-zinc-400 pt-1">
+          <div className="flex items-center justify-center gap-1.5 text-[11px] text-zinc-500 pt-1">
             <ShieldCheck className="w-3.5 h-3.5" />
             {t(
               "認証済みチームメンバーのみアクセス可能",
