@@ -26,7 +26,10 @@ import {
   ShieldAlert,
   ImagePlus,
   Trash2,
+  Crop,
 } from "lucide-react";
+import { VisualImageCropper } from "@/components/campaigns/visual-image-cropper";
+import type { CropRect } from "@/lib/media-processor";
 import { SocialFeedMockup } from "@/components/campaigns/social-feed-mockup";
 import {
   OUTPUT_LANGUAGES,
@@ -101,8 +104,7 @@ export function ReviewStudio({
     initialData.mediaVariants
   );
   const [uploadingMedia, setUploadingMedia] = useState(false);
-  const [customWidth, setCustomWidth] = useState("1200");
-  const [customHeight, setCustomHeight] = useState("900");
+  const [cropperOpen, setCropperOpen] = useState(false);
   const addMediaInputRef = useRef<HTMLInputElement>(null);
   const [campaignTitle, setCampaignTitle] = useState(initialData.campaign.title);
   const [briefTitle, setBriefTitle] = useState(initialData.campaign.title);
@@ -365,30 +367,6 @@ export function ReviewStudio({
     } finally {
       setUploadingMedia(false);
     }
-  }
-
-  function handleApplyCustomSize() {
-    if (!activeVariant) return;
-    const w = Math.round(Number(customWidth));
-    const h = Math.round(Number(customHeight));
-    if (
-      !Number.isFinite(w) ||
-      !Number.isFinite(h) ||
-      w < 200 ||
-      w > 2400 ||
-      h < 200 ||
-      h > 2400
-    ) {
-      setNotice({
-        type: "error",
-        text: t(
-          "幅・高さは 200〜2400 px の範囲で入力してください。",
-          "Width and height must be between 200 and 2400 px."
-        ),
-      });
-      return;
-    }
-    void patchVariant(activeVariant.id, { aspectRatio: `${w}x${h}` });
   }
 
   function updateLocalPost(patch: Partial<PlatformPost>) {
@@ -817,6 +795,9 @@ export function ReviewStudio({
       focalY?: number;
       aspectRatio?: string;
       selected?: boolean;
+      cropRect?: CropRect;
+      rotateDeg?: number;
+      flipH?: boolean;
     }
   ) {
     setRerenderingVariantId(variantId);
@@ -1338,6 +1319,17 @@ export function ReviewStudio({
             </div>
             {leftTab === "media" && activeVariant && (
               <div className="flex items-center gap-2">
+                {!isVideoCampaign && activeAsset?.url && (
+                  <button
+                    type="button"
+                    disabled={rerenderingVariantId === activeVariant.id}
+                    onClick={() => setCropperOpen(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-900 text-[11px] font-medium text-white hover:bg-zinc-800 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Crop className="w-3 h-3" />
+                    {t("切り抜き・回転", "Crop & Adjust")}
+                  </button>
+                )}
                 {!isVideoCampaign && mediaAssets.length < 10 && (
                   <>
                     <input
@@ -1527,7 +1519,7 @@ export function ReviewStudio({
 
               <div className="space-y-1.5">
                 <span className="text-xs font-medium text-zinc-700">
-                  {t("比率 / カスタムサイズ", "Aspect Ratio / Custom Size")}
+                  {t("比率 / 切り抜き", "Aspect Ratio / Crop")}
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {allowedRatios.map((ratio) => (
@@ -1549,37 +1541,19 @@ export function ReviewStudio({
                     </button>
                   ))}
                 </div>
-                {!isVideoCampaign && (
-                  <div className="flex items-center gap-1.5 pt-1">
-                    <input
-                      type="number"
-                      min={200}
-                      max={2400}
-                      value={customWidth}
-                      onChange={(e) => setCustomWidth(e.target.value)}
-                      placeholder="W"
-                      className="w-20 rounded-md border border-zinc-300 px-2 py-1 text-xs font-mono"
-                    />
-                    <span className="text-xs text-zinc-400">×</span>
-                    <input
-                      type="number"
-                      min={200}
-                      max={2400}
-                      value={customHeight}
-                      onChange={(e) => setCustomHeight(e.target.value)}
-                      placeholder="H"
-                      className="w-20 rounded-md border border-zinc-300 px-2 py-1 text-xs font-mono"
-                    />
-                    <span className="text-[10px] text-zinc-400">px</span>
-                    <button
-                      type="button"
-                      disabled={rerenderingVariantId === activeVariant.id}
-                      onClick={handleApplyCustomSize}
-                      className="px-2.5 py-1 rounded-md bg-zinc-900 text-[11px] font-medium text-white hover:bg-zinc-800 disabled:opacity-50 cursor-pointer"
-                    >
-                      {t("適用", "Apply")}
-                    </button>
-                  </div>
+                {!isVideoCampaign && activeAsset?.url && (
+                  <button
+                    type="button"
+                    disabled={rerenderingVariantId === activeVariant.id}
+                    onClick={() => setCropperOpen(true)}
+                    className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 bg-zinc-50 text-xs font-medium text-zinc-800 hover:bg-zinc-100 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Crop className="w-3.5 h-3.5" />
+                    {t(
+                      "ドラッグで切り抜き・回転・反転",
+                      "Visual Crop, Rotate & Flip"
+                    )}
+                  </button>
                 )}
               </div>
             </div>
@@ -2342,6 +2316,24 @@ export function ReviewStudio({
         </section>
       </div>
       </>
+      )}
+
+      {cropperOpen && activeVariant && activeAsset?.url && (
+        <VisualImageCropper
+          imageUrl={activeAsset.url}
+          initialAspectRatio={activeVariant.aspectRatio}
+          saving={rerenderingVariantId === activeVariant.id}
+          onCancel={() => setCropperOpen(false)}
+          onApply={async (payload) => {
+            await patchVariant(activeVariant.id, {
+              cropRect: payload.cropRect,
+              rotateDeg: payload.rotateDeg,
+              flipH: payload.flipH,
+              aspectRatio: payload.aspectRatio,
+            });
+            setCropperOpen(false);
+          }}
+        />
       )}
     </div>
   );

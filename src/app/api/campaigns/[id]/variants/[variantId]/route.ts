@@ -21,11 +21,25 @@ const patchVariantSchema = z.object({
   aspectRatio: z
     .string()
     .refine(
-      (val) => parseTargetDimensions(val) !== null || val in VIDEO_ASPECT_DIMENSIONS,
+      (val) =>
+        val === "free" ||
+        val === "original" ||
+        parseTargetDimensions(val) !== null ||
+        val in VIDEO_ASPECT_DIMENSIONS,
       "Unsupported aspect ratio or custom dimension (200–2400 px)"
     )
     .optional(),
   selected: z.boolean().optional(),
+  cropRect: z
+    .object({
+      x: z.number().min(0).max(1),
+      y: z.number().min(0).max(1),
+      width: z.number().min(0.05).max(1),
+      height: z.number().min(0.05).max(1),
+    })
+    .optional(),
+  rotateDeg: z.number().min(-180).max(180).optional(),
+  flipH: z.boolean().optional(),
 });
 
 export async function PATCH(
@@ -60,13 +74,19 @@ export async function PATCH(
   }
 
   const patch = parsed.data;
+  const hasVisualTransform =
+    patch.cropRect !== undefined ||
+    patch.rotateDeg !== undefined ||
+    patch.flipH !== undefined;
   const needsRerender =
+    hasVisualTransform ||
     (patch.fitMode !== undefined && patch.fitMode !== existing.fitMode) ||
     (patch.focalX !== undefined && Math.abs(patch.focalX - existing.focalX) > 0.001) ||
     (patch.focalY !== undefined && Math.abs(patch.focalY - existing.focalY) > 0.001) ||
     (patch.aspectRatio !== undefined && patch.aspectRatio !== existing.aspectRatio);
 
   let nextR2Key = existing.processedR2Key ?? null;
+  let nextAspectRatio = patch.aspectRatio ?? existing.aspectRatio;
 
   if (needsRerender) {
     const asset = bundle.mediaAssets.find((a) => a.id === existing.mediaAssetId);
@@ -111,7 +131,14 @@ export async function PATCH(
         focalX: patch.focalX ?? existing.focalX,
         focalY: patch.focalY ?? existing.focalY,
         brandBgHex: DEFAULT_BRAND_GUIDELINES.brandColors.background,
+        cropRect: patch.cropRect,
+        rotateDeg: patch.rotateDeg,
+        flipH: patch.flipH,
       });
+
+      if (patch.cropRect && (nextAspectRatio === "free" || nextAspectRatio === "original")) {
+        nextAspectRatio = `${processed.width}x${processed.height}`;
+      }
 
       nextR2Key = `campaigns/${id}/processed/${platformSlug}/${variantId}-${versionTag}.jpg`;
       await saveMediaBuffer(nextR2Key, processed.buffer, processed.contentType);
@@ -122,7 +149,7 @@ export async function PATCH(
     fitMode: patch.fitMode ?? existing.fitMode,
     focalX: patch.focalX ?? existing.focalX,
     focalY: patch.focalY ?? existing.focalY,
-    aspectRatio: patch.aspectRatio ?? existing.aspectRatio,
+    aspectRatio: nextAspectRatio,
     selected: patch.selected ?? existing.selected,
     processedR2Key: nextR2Key,
   });

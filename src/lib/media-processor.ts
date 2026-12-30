@@ -3,6 +3,7 @@ import type { FitMode } from "@/types/domain";
 
 export const ASPECT_DIMENSIONS: Record<string, { width: number; height: number }> = {
   "4:5": { width: 1080, height: 1350 },
+  "3:4": { width: 1080, height: 1440 },
   "1:1": { width: 1080, height: 1080 },
   "16:9": { width: 1200, height: 675 },
   "1.91:1": { width: 1200, height: 627 },
@@ -10,6 +11,13 @@ export const ASPECT_DIMENSIONS: Record<string, { width: number; height: number }
   "3:2": { width: 1200, height: 800 },
   "9:16": { width: 1080, height: 1920 },
 };
+
+export interface CropRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 export function parseTargetDimensions(
   aspectRatio: string
@@ -55,6 +63,9 @@ export interface ProcessImageParams {
   focalX: number;
   focalY: number;
   brandBgHex?: string;
+  cropRect?: CropRect;
+  rotateDeg?: number;
+  flipH?: boolean;
 }
 
 export interface ProcessedImageResult {
@@ -67,12 +78,59 @@ export interface ProcessedImageResult {
 export async function processImageVariant(
   params: ProcessImageParams
 ): Promise<ProcessedImageResult> {
+  const bgHex =
+    params.brandBgHex && /^#[0-9a-fA-F]{6}$/.test(params.brandBgHex)
+      ? params.brandBgHex
+      : "#f4f4f5";
+
+  // Normalize EXIF orientation first, then apply optional flip & rotation
+  let pipeline = sharp(params.sourceBuffer).rotate();
+  if (params.flipH) {
+    pipeline = pipeline.flop();
+  }
+  const rotateDeg =
+    typeof params.rotateDeg === "number" && Number.isFinite(params.rotateDeg)
+      ? params.rotateDeg
+      : 0;
+  if (Math.abs(rotateDeg) > 0.01) {
+    pipeline = pipeline.rotate(rotateDeg, { background: bgHex });
+  }
+  const normalized = await pipeline.toBuffer();
+
+  // Explicit interactive crop box (normalized 0..1 relative to transformed image)
+  if (params.cropRect) {
+    const meta = await sharp(normalized).metadata();
+    const srcW = Math.max(1, meta.width ?? 1080);
+    const srcH = Math.max(1, meta.height ?? 1080);
+
+    const nx = clamp01(params.cropRect.x);
+    const ny = clamp01(params.cropRect.y);
+    const nw = Math.max(0.05, Math.min(1 - nx, clamp01(params.cropRect.width)));
+    const nh = Math.max(0.05, Math.min(1 - ny, clamp01(params.cropRect.height)));
+
+    const left = Math.max(0, Math.min(srcW - 1, Math.round(nx * srcW)));
+    const top = Math.max(0, Math.min(srcH - 1, Math.round(ny * srcH)));
+    const width = Math.max(1, Math.min(srcW - left, Math.round(nw * srcW)));
+    const height = Math.max(1, Math.min(srcH - top, Math.round(nh * srcH)));
+
+    const croppedBuffer = await sharp(normalized)
+      .extract({ left, top, width, height })
+      .resize(1440, 1440, { fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 90, mozjpeg: true })
+      .toBuffer();
+
+    const outMeta = await sharp(croppedBuffer).metadata();
+    return {
+      buffer: croppedBuffer,
+      width: outMeta.width ?? width,
+      height: outMeta.height ?? height,
+      contentType: "image/jpeg",
+    };
+  }
+
   const target =
     parseTargetDimensions(params.aspectRatio) ?? ASPECT_DIMENSIONS["4:5"];
   const { width: targetW, height: targetH } = target;
-
-  // Normalize EXIF orientation first into a clean buffer
-  const normalized = await sharp(params.sourceBuffer).rotate().toBuffer();
 
   if (params.fitMode === "blur_pad") {
     const background = await sharp(normalized)
@@ -94,11 +152,6 @@ export async function processImageVariant(
   }
 
   if (params.fitMode === "solid_pad") {
-    const bgHex =
-      params.brandBgHex && /^#[0-9a-fA-F]{6}$/.test(params.brandBgHex)
-        ? params.brandBgHex
-        : "#f4f4f5";
-
     const foreground = await sharp(normalized)
       .resize(Math.round(targetW * 0.92), Math.round(targetH * 0.92), {
         fit: "inside",
