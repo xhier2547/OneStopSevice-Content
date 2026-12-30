@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -24,6 +24,8 @@ import {
   GitCompare,
   MessageSquareText,
   ShieldAlert,
+  ImagePlus,
+  Trash2,
 } from "lucide-react";
 import { SocialFeedMockup } from "@/components/campaigns/social-feed-mockup";
 import {
@@ -92,9 +94,16 @@ export function ReviewStudio({
     initialData.campaign.status
   );
   const [posts, setPosts] = useState<PlatformPost[]>(initialData.platformPosts);
+  const [mediaAssets, setMediaAssets] = useState<MediaAssetWithUrl[]>(
+    initialData.mediaAssets
+  );
   const [variants, setVariants] = useState<MediaVariantWithUrl[]>(
     initialData.mediaVariants
   );
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [customWidth, setCustomWidth] = useState("1200");
+  const [customHeight, setCustomHeight] = useState("900");
+  const addMediaInputRef = useRef<HTMLInputElement>(null);
   const [campaignTitle, setCampaignTitle] = useState(initialData.campaign.title);
   const [briefTitle, setBriefTitle] = useState(initialData.campaign.title);
   const [briefRaw, setBriefRaw] = useState(initialData.campaign.rawBriefJp);
@@ -185,7 +194,7 @@ export function ReviewStudio({
   const safeIdx = Math.min(activeVariantIdx, Math.max(0, platformVariants.length - 1));
   const activeVariant = platformVariants[safeIdx];
   const activeAsset = activeVariant
-    ? initialData.mediaAssets.find((a) => a.id === activeVariant.mediaAssetId)
+    ? mediaAssets.find((a) => a.id === activeVariant.mediaAssetId)
     : undefined;
 
   const selectedCount = platformVariants.filter((v) => v.selected).length;
@@ -220,9 +229,167 @@ export function ReviewStudio({
     () =>
       isVideoCampaign
         ? [spec.videoDefaultAspectRatio, ...spec.videoAlternateRatios]
-        : [spec.defaultAspectRatio, ...spec.alternateRatios],
+        : Array.from(
+            new Set([
+              spec.defaultAspectRatio,
+              ...spec.alternateRatios,
+              "4:3",
+              "3:2",
+              "9:16",
+            ])
+          ),
     [spec, isVideoCampaign]
   );
+
+  async function handleAddImages(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return;
+    const files = Array.from(fileList).filter((f) =>
+      f.type.startsWith("image/")
+    );
+    if (files.length === 0) return;
+
+    setUploadingMedia(true);
+    setNotice(null);
+    try {
+      const formData = new FormData();
+      for (const file of files) {
+        formData.append("files", file);
+      }
+      const res = await fetch(`/api/campaigns/${initialData.campaign.id}/media`, {
+        method: "POST",
+        body: formData,
+      });
+      const json = await res.json();
+      if (!res.ok || !json.data) {
+        setNotice({
+          type: "error",
+          text:
+            json.error ??
+            t("画像の追加に失敗しました。", "Failed to upload additional images."),
+        });
+        return;
+      }
+      setMediaAssets(json.data.mediaAssets ?? []);
+      setVariants(json.data.mediaVariants ?? []);
+      setNotice({
+        type: "success",
+        text: t(
+          `${files.length}枚の画像を追加しました。`,
+          `Added ${files.length} image${files.length === 1 ? "" : "s"}.`
+        ),
+      });
+    } catch {
+      setNotice({
+        type: "error",
+        text: t("通信エラーが発生しました。", "Network error occurred."),
+      });
+    } finally {
+      setUploadingMedia(false);
+      if (addMediaInputRef.current) addMediaInputRef.current.value = "";
+    }
+  }
+
+  async function handleReorderVariant(index: number, direction: -1 | 1) {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= platformVariants.length) return;
+    const reordered = [...platformVariants];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(targetIdx, 0, moved);
+    const orderedIds = reordered.map((v) => v.id);
+
+    // Optimistic local reorder
+    const orderMap = new Map(orderedIds.map((id, i) => [id, i]));
+    setVariants((prev) =>
+      prev.map((v) =>
+        v.platformPostId === currentPost.id && orderMap.has(v.id)
+          ? { ...v, sortOrder: orderMap.get(v.id)! }
+          : v
+      )
+    );
+    setActiveVariantIdx(targetIdx);
+
+    try {
+      const res = await fetch(`/api/campaigns/${initialData.campaign.id}/media`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          platformPostId: currentPost.id,
+          orderedVariantIds: orderedIds,
+        }),
+      });
+      if (!res.ok) {
+        setNotice({
+          type: "error",
+          text: t("並び替えの保存に失敗しました。", "Failed to save image order."),
+        });
+      }
+    } catch {
+      setNotice({
+        type: "error",
+        text: t("通信エラーが発生しました。", "Network error occurred."),
+      });
+    }
+  }
+
+  async function handleDeleteAsset(assetId: string) {
+    if (mediaAssets.length <= 1) return;
+    setUploadingMedia(true);
+    setNotice(null);
+    try {
+      const res = await fetch(
+        `/api/campaigns/${initialData.campaign.id}/media?assetId=${encodeURIComponent(assetId)}`,
+        { method: "DELETE" }
+      );
+      const json = await res.json();
+      if (!res.ok || !json.data) {
+        setNotice({
+          type: "error",
+          text:
+            json.error ??
+            t("画像の削除に失敗しました。", "Failed to delete image."),
+        });
+        return;
+      }
+      setMediaAssets(json.data.mediaAssets ?? []);
+      setVariants(json.data.mediaVariants ?? []);
+      setActiveVariantIdx(0);
+      setNotice({
+        type: "success",
+        text: t("画像を削除しました。", "Image removed."),
+      });
+    } catch {
+      setNotice({
+        type: "error",
+        text: t("通信エラーが発生しました。", "Network error occurred."),
+      });
+    } finally {
+      setUploadingMedia(false);
+    }
+  }
+
+  function handleApplyCustomSize() {
+    if (!activeVariant) return;
+    const w = Math.round(Number(customWidth));
+    const h = Math.round(Number(customHeight));
+    if (
+      !Number.isFinite(w) ||
+      !Number.isFinite(h) ||
+      w < 200 ||
+      w > 2400 ||
+      h < 200 ||
+      h > 2400
+    ) {
+      setNotice({
+        type: "error",
+        text: t(
+          "幅・高さは 200〜2400 px の範囲で入力してください。",
+          "Width and height must be between 200 and 2400 px."
+        ),
+      });
+      return;
+    }
+    void patchVariant(activeVariant.id, { aspectRatio: `${w}x${h}` });
+  }
 
   function updateLocalPost(patch: Partial<PlatformPost>) {
     setPosts((prev) =>
@@ -1014,7 +1181,7 @@ export function ReviewStudio({
               {t("アップロード済み元素材", "Uploaded Source Media")}
             </h2>
             <div className="grid grid-cols-2 gap-2.5">
-              {initialData.mediaAssets.map((asset, idx) => (
+              {mediaAssets.map((asset, idx) => (
                 <div
                   key={asset.id}
                   className="rounded-lg border border-zinc-200 overflow-hidden bg-zinc-100 relative"
@@ -1170,9 +1337,36 @@ export function ReviewStudio({
               </button>
             </div>
             {leftTab === "media" && activeVariant && (
-              <span className="text-xs font-mono px-2 py-0.5 rounded bg-zinc-100 text-zinc-700">
-                {activeVariant.aspectRatio}
-              </span>
+              <div className="flex items-center gap-2">
+                {!isVideoCampaign && mediaAssets.length < 10 && (
+                  <>
+                    <input
+                      ref={addMediaInputRef}
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      className="hidden"
+                      onChange={(e) => void handleAddImages(e.target.files)}
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingMedia}
+                      onClick={() => addMediaInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-zinc-300 bg-white text-[11px] font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-50 cursor-pointer"
+                    >
+                      {uploadingMedia ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <ImagePlus className="w-3 h-3" />
+                      )}
+                      {t("画像を追加", "Add Images")}
+                    </button>
+                  </>
+                )}
+                <span className="text-xs font-mono px-2 py-0.5 rounded bg-zinc-100 text-zinc-700">
+                  {activeVariant.aspectRatio}
+                </span>
+              </div>
             )}
           </div>
 
@@ -1214,14 +1408,14 @@ export function ReviewStudio({
             </div>
           )}
 
-          {/* Carousel thumbnail selector */}
-          {platformVariants.length > 1 && (
+          {/* Carousel thumbnail selector & reorder/delete controls */}
+          {!isVideoCampaign && platformVariants.length > 0 && (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-medium text-zinc-700">
                   {t(
-                    `使用画像選択（${selectedCount} / ${spec.maxImages} 枚上限）`,
-                    `Select Media (${selectedCount} / ${spec.maxImages} max)`
+                    `画像管理・並び替え（${selectedCount} / ${spec.maxImages} 枚上限）`,
+                    `Manage & Reorder Images (${selectedCount} / ${spec.maxImages} max)`
                   )}
                 </span>
                 {isOverMaxImages && (
@@ -1265,6 +1459,37 @@ export function ReviewStudio({
                       />
                       #{idx + 1}
                     </label>
+                    <div className="flex items-center justify-center gap-0.5">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => void handleReorderVariant(idx, -1)}
+                        className="px-1 py-0.5 rounded border border-zinc-200 text-[10px] text-zinc-600 hover:bg-zinc-100 disabled:opacity-30 cursor-pointer"
+                        title={t("左へ移動", "Move left")}
+                      >
+                        ←
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === platformVariants.length - 1}
+                        onClick={() => void handleReorderVariant(idx, 1)}
+                        className="px-1 py-0.5 rounded border border-zinc-200 text-[10px] text-zinc-600 hover:bg-zinc-100 disabled:opacity-30 cursor-pointer"
+                        title={t("右へ移動", "Move right")}
+                      >
+                        →
+                      </button>
+                      {mediaAssets.length > 1 && (
+                        <button
+                          type="button"
+                          disabled={uploadingMedia}
+                          onClick={() => void handleDeleteAsset(variant.mediaAssetId)}
+                          className="p-0.5 rounded border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-30 cursor-pointer"
+                          title={t("画像を削除", "Remove image")}
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1302,9 +1527,9 @@ export function ReviewStudio({
 
               <div className="space-y-1.5">
                 <span className="text-xs font-medium text-zinc-700">
-                  Aspect Ratio
+                  {t("比率 / カスタムサイズ", "Aspect Ratio / Custom Size")}
                 </span>
-                <div className="flex gap-1.5">
+                <div className="flex flex-wrap gap-1.5">
                   {allowedRatios.map((ratio) => (
                     <button
                       key={ratio}
@@ -1314,7 +1539,7 @@ export function ReviewStudio({
                         patchVariant(activeVariant.id, { aspectRatio: ratio })
                       }
                       className={cn(
-                        "flex-1 px-2.5 py-1.5 rounded-lg border text-xs font-mono font-medium transition-colors cursor-pointer",
+                        "px-2.5 py-1.5 rounded-lg border text-xs font-mono font-medium transition-colors cursor-pointer",
                         activeVariant.aspectRatio === ratio
                           ? "bg-zinc-900 text-white border-zinc-900"
                           : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50"
@@ -1324,6 +1549,38 @@ export function ReviewStudio({
                     </button>
                   ))}
                 </div>
+                {!isVideoCampaign && (
+                  <div className="flex items-center gap-1.5 pt-1">
+                    <input
+                      type="number"
+                      min={200}
+                      max={2400}
+                      value={customWidth}
+                      onChange={(e) => setCustomWidth(e.target.value)}
+                      placeholder="W"
+                      className="w-20 rounded-md border border-zinc-300 px-2 py-1 text-xs font-mono"
+                    />
+                    <span className="text-xs text-zinc-400">×</span>
+                    <input
+                      type="number"
+                      min={200}
+                      max={2400}
+                      value={customHeight}
+                      onChange={(e) => setCustomHeight(e.target.value)}
+                      placeholder="H"
+                      className="w-20 rounded-md border border-zinc-300 px-2 py-1 text-xs font-mono"
+                    />
+                    <span className="text-[10px] text-zinc-400">px</span>
+                    <button
+                      type="button"
+                      disabled={rerenderingVariantId === activeVariant.id}
+                      onClick={handleApplyCustomSize}
+                      className="px-2.5 py-1 rounded-md bg-zinc-900 text-[11px] font-medium text-white hover:bg-zinc-800 disabled:opacity-50 cursor-pointer"
+                    >
+                      {t("適用", "Apply")}
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}

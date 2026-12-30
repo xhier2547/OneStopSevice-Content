@@ -729,3 +729,201 @@ export async function duplicateCampaignById(
 
   return saveCampaignBundle(cloned);
 }
+
+export async function appendCampaignMedia(
+  campaignId: string,
+  newAssets: MediaAsset[],
+  newVariants: PlatformMediaVariant[]
+): Promise<CampaignBundle | null> {
+  if (isSupabaseAdminConfigured()) {
+    const sb = createAdminSupabaseClient();
+    if (newAssets.length > 0) {
+      const { error: aErr } = await sb.from("media_assets").upsert(
+        newAssets.map((a) => ({
+          id: a.id,
+          campaign_id: a.campaignId,
+          r2_key: a.r2Key,
+          mime_type: a.mimeType,
+          media_type:
+            a.mediaType ?? (a.mimeType.startsWith("video/") ? "video" : "image"),
+          width: a.width,
+          height: a.height,
+          sort_order: a.sortOrder,
+          ai_focal_x: a.aiFocalX,
+          ai_focal_y: a.aiFocalY,
+          ai_description_jp: a.aiDescriptionJp ?? null,
+        }))
+      );
+      if (aErr) throw new Error(`Supabase appendAssets: ${aErr.message}`);
+    }
+
+    if (newVariants.length > 0) {
+      const { error: vErr } = await sb.from("platform_media_variants").upsert(
+        newVariants.map((v) => ({
+          id: v.id,
+          platform_post_id: v.platformPostId,
+          media_asset_id: v.mediaAssetId,
+          selected: v.selected,
+          fit_mode: v.fitMode,
+          focal_x: v.focalX,
+          focal_y: v.focalY,
+          aspect_ratio: v.aspectRatio,
+          processed_r2_key: v.processedR2Key ?? null,
+          sort_order: v.sortOrder,
+        }))
+      );
+      if (vErr) throw new Error(`Supabase appendVariants: ${vErr.message}`);
+    }
+
+    const { count } = await sb
+      .from("media_assets")
+      .select("id", { count: "exact", head: true })
+      .eq("campaign_id", campaignId);
+
+    if ((count ?? 0) > 1) {
+      await sb
+        .from("campaigns")
+        .update({ post_type: "carousel" })
+        .eq("id", campaignId);
+    }
+
+    return getCampaignById(campaignId);
+  }
+
+  const bundles = await readAllBundles();
+  const idx = bundles.findIndex((b) => b.campaign.id === campaignId);
+  if (idx < 0) return null;
+
+  const existing = bundles[idx];
+  const mergedAssets = [...existing.mediaAssets, ...newAssets];
+  const updated: CampaignBundle = {
+    ...existing,
+    campaign: {
+      ...existing.campaign,
+      postType:
+        existing.campaign.postType === "video"
+          ? "video"
+          : mergedAssets.length > 1
+            ? "carousel"
+            : "single_image",
+      updatedAt: new Date().toISOString(),
+    },
+    mediaAssets: mergedAssets,
+    mediaVariants: [...existing.mediaVariants, ...newVariants],
+  };
+
+  bundles[idx] = updated;
+  await writeAllBundles(bundles);
+  return updated;
+}
+
+export async function reorderPlatformVariants(
+  campaignId: string,
+  platformPostId: string,
+  orderedVariantIds: string[]
+): Promise<PlatformMediaVariant[] | null> {
+  if (isSupabaseAdminConfigured()) {
+    const sb = createAdminSupabaseClient();
+    for (let i = 0; i < orderedVariantIds.length; i++) {
+      await sb
+        .from("platform_media_variants")
+        .update({ sort_order: i })
+        .eq("id", orderedVariantIds[i])
+        .eq("platform_post_id", platformPostId);
+    }
+    const { data, error } = await sb
+      .from("platform_media_variants")
+      .select("*")
+      .eq("platform_post_id", platformPostId)
+      .order("sort_order", { ascending: true });
+    if (error || !data) return null;
+    return (data as VariantRow[]).map(mapVariant);
+  }
+
+  const bundles = await readAllBundles();
+  const idx = bundles.findIndex((b) => b.campaign.id === campaignId);
+  if (idx < 0) return null;
+
+  const orderMap = new Map<string, number>();
+  orderedVariantIds.forEach((vid, i) => orderMap.set(vid, i));
+  const now = new Date().toISOString();
+
+  const existing = bundles[idx];
+  const nextVariants = existing.mediaVariants.map((v) => {
+    if (v.platformPostId !== platformPostId || !orderMap.has(v.id)) return v;
+    return {
+      ...v,
+      sortOrder: orderMap.get(v.id)!,
+      updatedAt: now,
+    };
+  });
+
+  bundles[idx] = {
+    ...existing,
+    campaign: { ...existing.campaign, updatedAt: now },
+    mediaVariants: nextVariants,
+  };
+  await writeAllBundles(bundles);
+  return nextVariants
+    .filter((v) => v.platformPostId === platformPostId)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
+export async function removeCampaignMediaAsset(
+  campaignId: string,
+  assetId: string
+): Promise<CampaignBundle | null> {
+  if (isSupabaseAdminConfigured()) {
+    const sb = createAdminSupabaseClient();
+    const { error } = await sb
+      .from("media_assets")
+      .delete()
+      .eq("id", assetId)
+      .eq("campaign_id", campaignId);
+    if (error) return null;
+
+    const { count } = await sb
+      .from("media_assets")
+      .select("id", { count: "exact", head: true })
+      .eq("campaign_id", campaignId);
+
+    if ((count ?? 0) === 1) {
+      await sb
+        .from("campaigns")
+        .update({ post_type: "single_image" })
+        .eq("id", campaignId);
+    }
+
+    return getCampaignById(campaignId);
+  }
+
+  const bundles = await readAllBundles();
+  const idx = bundles.findIndex((b) => b.campaign.id === campaignId);
+  if (idx < 0) return null;
+
+  const existing = bundles[idx];
+  const nextAssets = existing.mediaAssets.filter((a) => a.id !== assetId);
+  if (nextAssets.length === existing.mediaAssets.length) return null;
+  const nextVariants = existing.mediaVariants.filter(
+    (v) => v.mediaAssetId !== assetId
+  );
+
+  const updated: CampaignBundle = {
+    ...existing,
+    campaign: {
+      ...existing.campaign,
+      postType:
+        existing.campaign.postType === "video"
+          ? "video"
+          : nextAssets.length > 1
+            ? "carousel"
+            : "single_image",
+      updatedAt: new Date().toISOString(),
+    },
+    mediaAssets: nextAssets,
+    mediaVariants: nextVariants,
+  };
+  bundles[idx] = updated;
+  await writeAllBundles(bundles);
+  return updated;
+}

@@ -6,6 +6,7 @@ import { slugifyCampaign, buildUtmUrl } from "../src/lib/utm.ts";
 import { encryptToken, decryptToken } from "../src/lib/crypto.ts";
 import { getNextJstPeakSlotLocalInput } from "../src/lib/japanese-marketing.ts";
 import { validatePublicHttpUrl } from "../src/lib/url-extractor.ts";
+import { parseTargetDimensions } from "../src/lib/media-processor.ts";
 
 describe("x-text", () => {
   it("counts ASCII characters as weight 1", () => {
@@ -162,5 +163,19 @@ describe("url-extractor", () => {
     for (const url of blockedUrls) {
       assert.throws(() => validatePublicHttpUrl(url), `Expected ${url} to be blocked`);
     }
+  });
+});
+
+describe("media-processor", () => {
+  it("resolves preset aspect ratios and valid custom WxH dimensions", () => {
+    assert.deepEqual(parseTargetDimensions("4:3"), { width: 1200, height: 900 });
+    assert.deepEqual(parseTargetDimensions("9:16"), { width: 1080, height: 1920 });
+    assert.deepEqual(parseTargetDimensions("1000x750"), { width: 1000, height: 750 });
+  });
+
+  it("rejects invalid or out-of-range custom dimensions", () => {
+    assert.equal(parseTargetDimensions("100x100"), null);
+    assert.equal(parseTargetDimensions("5000x1000"), null);
+    assert.equal(parseTargetDimensions("invalid"), null);
   });
 });

@@ -138,6 +138,8 @@ export function NewCampaignForm() {
     instagram: "",
   });
   const [anglesOpen, setAnglesOpen] = useState(false);
+  const [captionMode, setCaptionMode] = useState<"ai" | "manual">("ai");
+  const [manualHashtags, setManualHashtags] = useState("");
   const [previews, setPreviews] = useState<LocalPreview[]>([]);
   const previewsRef = useRef<LocalPreview[]>([]);
   const [importUrl, setImportUrl] = useState("");
@@ -249,6 +251,8 @@ export function NewCampaignForm() {
     setEnabledPlatforms([...PLATFORMS]);
     setPlatformAngles({ linkedin: "", x: "", facebook: "", instagram: "" });
     setAnglesOpen(false);
+    setCaptionMode("ai");
+    setManualHashtags("");
     setPreviews([]);
     setImportUrl("");
     setImportingUrl(false);
@@ -509,6 +513,10 @@ export function NewCampaignForm() {
         formData.append("tone4E", tone4E);
       }
       formData.append("enabledPlatforms", JSON.stringify(enabledPlatforms));
+      formData.append("captionMode", captionMode);
+      if (captionMode === "manual" && manualHashtags.trim()) {
+        formData.append("manualHashtags", manualHashtags.trim());
+      }
       const trimmedAngles = Object.fromEntries(
         Object.entries(platformAngles)
           .map(([k, v]) => [k, v.trim()])
@@ -645,9 +653,46 @@ export function NewCampaignForm() {
           </section>
 
           <section className="rounded-xl border border-zinc-200 bg-white p-6 space-y-4">
-            <h2 className="text-base font-semibold text-zinc-900">
-              {t("1. Content Brief（日本語原稿）", "1. Content Brief")}
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-semibold text-zinc-900">
+                {t("1. Content Brief / Caption", "1. Content Brief / Caption")}
+              </h2>
+              <div className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setCaptionMode("ai")}
+                  className={cn(
+                    "px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer",
+                    captionMode === "ai"
+                      ? "bg-zinc-900 text-white"
+                      : "text-zinc-600 hover:text-zinc-900"
+                  )}
+                >
+                  {t("AIで生成", "AI Generate from Brief")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCaptionMode("manual")}
+                  className={cn(
+                    "px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer",
+                    captionMode === "manual"
+                      ? "bg-zinc-900 text-white"
+                      : "text-zinc-600 hover:text-zinc-900"
+                  )}
+                >
+                  {t("自分で書く (AIなし)", "Write Caption Manually")}
+                </button>
+              </div>
+            </div>
+
+            {captionMode === "manual" && (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-800">
+                {t(
+                  "手動モード：入力したキャプションをそのまま全SNSへ設定します（AI生成・Vision解析をスキップ / 0トークン）。",
+                  "Manual mode: Your exact caption is saved as-is without calling AI copy or vision (0 AI tokens)."
+                )}
+              </div>
+            )}
 
             <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3 space-y-2">
               <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-700">
@@ -712,19 +757,43 @@ export function NewCampaignForm() {
 
             <div>
               <label className="block text-xs font-medium text-zinc-700 mb-1.5">
-                {t("元ブリーフ・伝えたい内容（日本語） *", "Raw Brief / Key Message *")}
+                {captionMode === "manual"
+                  ? t("投稿キャプション（そのまま使用） *", "Post Caption (used as-is) *")
+                  : t("元ブリーフ・伝えたい内容（日本語） *", "Raw Brief / Key Message *")}
               </label>
               <textarea
                 rows={5}
                 value={rawBriefJp}
                 onChange={(e) => setRawBriefJp(e.target.value)}
-                placeholder={t(
-                  "プロジェクトの背景、工夫したポイント、読者に伝えたい価値などを自由に入力してください...",
-                  "Share the background, highlights, and key message you want to communicate..."
-                )}
+                placeholder={
+                  captionMode === "manual"
+                    ? t(
+                        "投稿したい文章をそのまま入力してください...",
+                        "Type the exact caption you want to post..."
+                      )
+                    : t(
+                        "プロジェクトの背景、工夫したポイント、読者に伝えたい価値などを自由に入力してください...",
+                        "Share the background, highlights, and key message you want to communicate..."
+                      )
+                }
                 className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900"
               />
             </div>
+
+            {captionMode === "manual" && (
+              <div>
+                <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                  {t("ハッシュタグ（任意 / スペースまたはカンマ区切り）", "Hashtags (Optional, space or comma separated)")}
+                </label>
+                <input
+                  type="text"
+                  value={manualHashtags}
+                  onChange={(e) => setManualHashtags(e.target.value)}
+                  placeholder="#altdesignoffice #UIUX #WebDesign"
+                  className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm font-mono"
+                />
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -774,6 +843,8 @@ export function NewCampaignForm() {
               </div>
             </div>
 
+            {captionMode === "ai" && (
+              <>
             <div>
               <label className="block text-xs font-medium text-zinc-700 mb-1.5">
                 {t("生成する投稿の言語（Output Language）", "Output Post Language")}
@@ -831,6 +902,8 @@ export function NewCampaignForm() {
                 })}
               </div>
             </div>
+              </>
+            )}
           </section>
 
           {/* Media Upload */}
@@ -1093,10 +1166,15 @@ export function NewCampaignForm() {
             ) : (
               <>
                 <Sparkles className="w-4 h-4" />
-                {t(
-                  `${enabledPlatforms.length}プラットフォーム分の投稿を生成`,
-                  `Generate for ${enabledPlatforms.length} Platform${enabledPlatforms.length === 1 ? "" : "s"}`
-                )}
+                {captionMode === "manual"
+                  ? t(
+                      `${enabledPlatforms.length}プラットフォーム分を作成 (AIなし)`,
+                      `Create for ${enabledPlatforms.length} Platform${enabledPlatforms.length === 1 ? "" : "s"} (No AI Copy)`
+                    )
+                  : t(
+                      `${enabledPlatforms.length}プラットフォーム分の投稿を生成`,
+                      `Generate for ${enabledPlatforms.length} Platform${enabledPlatforms.length === 1 ? "" : "s"}`
+                    )}
               </>
             )}
           </button>

@@ -6,7 +6,32 @@ export const ASPECT_DIMENSIONS: Record<string, { width: number; height: number }
   "1:1": { width: 1080, height: 1080 },
   "16:9": { width: 1200, height: 675 },
   "1.91:1": { width: 1200, height: 627 },
+  "4:3": { width: 1200, height: 900 },
+  "3:2": { width: 1200, height: 800 },
+  "9:16": { width: 1080, height: 1920 },
 };
+
+export function parseTargetDimensions(
+  aspectRatio: string
+): { width: number; height: number } | null {
+  const preset = ASPECT_DIMENSIONS[aspectRatio];
+  if (preset) return preset;
+  const match = aspectRatio.trim().match(/^(\d{3,4})x(\d{3,4})$/i);
+  if (!match) return null;
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  if (
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width < 200 ||
+    width > 2400 ||
+    height < 200 ||
+    height > 2400
+  ) {
+    return null;
+  }
+  return { width, height };
+}
 
 function clamp01(value: number): number {
   if (!Number.isFinite(value)) return 0.5;
@@ -42,7 +67,8 @@ export interface ProcessedImageResult {
 export async function processImageVariant(
   params: ProcessImageParams
 ): Promise<ProcessedImageResult> {
-  const target = ASPECT_DIMENSIONS[params.aspectRatio] ?? ASPECT_DIMENSIONS["4:5"];
+  const target =
+    parseTargetDimensions(params.aspectRatio) ?? ASPECT_DIMENSIONS["4:5"];
   const { width: targetW, height: targetH } = target;
 
   // Normalize EXIF orientation first into a clean buffer

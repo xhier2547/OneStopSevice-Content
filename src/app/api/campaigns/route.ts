@@ -87,6 +87,16 @@ export async function POST(request: Request) {
     ? (outputLangRaw as OutputLanguage)
     : "auto";
   const tone4E = String(formData.get("tone4E") ?? "").trim() || undefined;
+  const captionMode =
+    String(formData.get("captionMode") ?? "ai") === "manual" ? "manual" : "ai";
+  const manualHashtagsRaw = String(formData.get("manualHashtags") ?? "").trim();
+  const manualHashtags = manualHashtagsRaw
+    ? manualHashtagsRaw
+        .split(/[\s,]+/)
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .map((t) => (t.startsWith("#") ? t : `#${t}`))
+    : [];
 
   let enabledPlatforms: Platform[] = [...PLATFORMS];
   const enabledRaw = formData.get("enabledPlatforms");
@@ -225,8 +235,16 @@ export async function POST(request: Request) {
       rawBuffers.push({ asset, buffer, ext });
     } else {
       const meta = await getImageMetadata(buffer);
-      const focal = await detectImageFocalPoint({ buffer, mimeType });
-      if (focal.aiSource !== "mock") focalAiSource = focal.aiSource;
+      let focalX = 0.5;
+      let focalY = 0.5;
+      let descriptionJp: string | null = null;
+      if (captionMode === "ai") {
+        const focal = await detectImageFocalPoint({ buffer, mimeType });
+        if (focal.aiSource !== "mock") focalAiSource = focal.aiSource;
+        focalX = focal.focalX;
+        focalY = focal.focalY;
+        descriptionJp = focal.descriptionJp;
+      }
 
       const asset: MediaAsset = {
         id: assetId,
@@ -237,9 +255,9 @@ export async function POST(request: Request) {
         width: meta.width,
         height: meta.height,
         sortOrder: i,
-        aiFocalX: focal.focalX,
-        aiFocalY: focal.focalY,
-        aiDescriptionJp: focal.descriptionJp,
+        aiFocalX: focalX,
+        aiFocalY: focalY,
+        aiDescriptionJp: descriptionJp,
         createdAt: now,
       };
 
@@ -248,24 +266,35 @@ export async function POST(request: Request) {
     }
   }
 
-  const copyResult = await generatePlatformCopies({
-    title,
-    rawBriefJp,
-    campaignGoal: campaignGoal ?? undefined,
-    targetUrl: targetUrl ?? undefined,
-    enabledPlatforms,
-    guidelines,
-    outputLanguage,
-    platformAngles,
-    approvedKnowledge,
-    tone4E,
-    enableUtm,
-    imageDescriptions: isVideoCampaign
-      ? ["ショート動画 / リール素材"]
-      : mediaAssets
-          .map((a) => a.aiDescriptionJp)
-          .filter((d): d is string => Boolean(d)),
-  });
+  const copyResult =
+    captionMode === "manual"
+      ? {
+          results: Object.fromEntries(
+            PLATFORMS.map((p) => [
+              p,
+              { captionJp: rawBriefJp, hashtags: manualHashtags },
+            ])
+          ) as Record<Platform, { captionJp: string; hashtags: string[] }>,
+          aiSource: "mock" as AiSource,
+        }
+      : await generatePlatformCopies({
+          title,
+          rawBriefJp,
+          campaignGoal: campaignGoal ?? undefined,
+          targetUrl: targetUrl ?? undefined,
+          enabledPlatforms,
+          guidelines,
+          outputLanguage,
+          platformAngles,
+          approvedKnowledge,
+          tone4E,
+          enableUtm,
+          imageDescriptions: isVideoCampaign
+            ? ["ショート動画 / リール素材"]
+            : mediaAssets
+                .map((a) => a.aiDescriptionJp)
+                .filter((d): d is string => Boolean(d)),
+        });
 
   const platformPosts: PlatformPost[] = [];
   const mediaVariants: PlatformMediaVariant[] = [];
@@ -391,8 +420,12 @@ export async function POST(request: Request) {
     mediaVariants,
   });
 
-  const aiSource: AiSource =
-    copyResult.aiSource !== "mock" ? copyResult.aiSource : focalAiSource;
+  const aiSource =
+    captionMode === "manual"
+      ? "manual"
+      : copyResult.aiSource !== "mock"
+        ? copyResult.aiSource
+        : focalAiSource;
 
   return NextResponse.json(
     {

@@ -4,7 +4,10 @@ import { z } from "zod";
 import { FIT_MODES } from "@/types/domain";
 import { DEFAULT_BRAND_GUIDELINES } from "@/lib/brand-defaults";
 import { getCampaignById, updateMediaVariant } from "@/lib/campaign-store";
-import { ASPECT_DIMENSIONS, processImageVariant } from "@/lib/media-processor";
+import {
+  parseTargetDimensions,
+  processImageVariant,
+} from "@/lib/media-processor";
 import {
   VIDEO_ASPECT_DIMENSIONS,
   processVideoVariant,
@@ -18,8 +21,8 @@ const patchVariantSchema = z.object({
   aspectRatio: z
     .string()
     .refine(
-      (val) => val in ASPECT_DIMENSIONS || val in VIDEO_ASPECT_DIMENSIONS,
-      "Unsupported aspect ratio"
+      (val) => parseTargetDimensions(val) !== null || val in VIDEO_ASPECT_DIMENSIONS,
+      "Unsupported aspect ratio or custom dimension (200–2400 px)"
     )
     .optional(),
   selected: z.boolean().optional(),
