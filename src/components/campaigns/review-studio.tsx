@@ -28,6 +28,7 @@ import {
   Trash2,
   Crop,
   Download,
+  GripVertical,
 } from "lucide-react";
 import { VisualImageCropper } from "@/components/campaigns/visual-image-cropper";
 import type { CropRect } from "@/lib/media-processor";
@@ -158,6 +159,8 @@ export function ReviewStudio({
   );
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [cropperOpen, setCropperOpen] = useState(false);
+  const [draggedVariantId, setDraggedVariantId] = useState<string | null>(null);
+  const [dragOverVariantId, setDragOverVariantId] = useState<string | null>(null);
   const [downloadingAll, setDownloadingAll] = useState(false);
   const [blurSigma, setBlurSigma] = useState<number>(28);
   const [blurBrightness, setBlurBrightness] = useState<number>(0.78);
@@ -353,15 +356,18 @@ export function ReviewStudio({
     }
   }
 
-  async function handleReorderVariant(index: number, direction: -1 | 1) {
-    const targetIdx = index + direction;
-    if (targetIdx < 0 || targetIdx >= platformVariants.length) return;
+  async function handleReorderByIds(fromId: string, toId: string) {
+    if (fromId === toId) return;
+    const fromIdx = platformVariants.findIndex((v) => v.id === fromId);
+    const toIdx = platformVariants.findIndex((v) => v.id === toId);
+    if (fromIdx < 0 || toIdx < 0) return;
+
+    const currentActiveId = activeVariant?.id;
     const reordered = [...platformVariants];
-    const [moved] = reordered.splice(index, 1);
-    reordered.splice(targetIdx, 0, moved);
+    const [moved] = reordered.splice(fromIdx, 1);
+    reordered.splice(toIdx, 0, moved);
     const orderedIds = reordered.map((v) => v.id);
 
-    // Optimistic local reorder
     const orderMap = new Map(orderedIds.map((id, i) => [id, i]));
     setVariants((prev) =>
       prev.map((v) =>
@@ -370,7 +376,10 @@ export function ReviewStudio({
           : v
       )
     );
-    setActiveVariantIdx(targetIdx);
+    if (currentActiveId) {
+      const nextActiveIdx = orderedIds.indexOf(currentActiveId);
+      if (nextActiveIdx >= 0) setActiveVariantIdx(nextActiveIdx);
+    }
 
     try {
       const res = await fetch(`/api/campaigns/${initialData.campaign.id}/media`, {
@@ -393,6 +402,16 @@ export function ReviewStudio({
         text: t("通信エラーが発生しました。", "Network error occurred."),
       });
     }
+  }
+
+  async function handleReorderVariant(index: number, direction: -1 | 1) {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= platformVariants.length) return;
+    const fromId = platformVariants[index]?.id;
+    const toId = platformVariants[targetIdx]?.id;
+    if (!fromId || !toId) return;
+    await handleReorderByIds(fromId, toId);
+    setActiveVariantIdx(targetIdx);
   }
 
   async function handleDeleteAsset(assetId: string) {
@@ -1584,76 +1603,144 @@ export function ReviewStudio({
             </div>
           )}
 
-          {/* Carousel thumbnail selector & reorder/delete controls */}
-          {!isVideoCampaign && platformVariants.length > 0 && (
+          {/* Carousel thumbnail selector & drag-and-drop reorder/delete controls */}
+          {!isVideoCampaign && platformVariants.length > 0 && (() => {
+            const selectedOrderMap = new Map<string, number>();
+            let nextOrder = 1;
+            for (const v of platformVariants) {
+              if (v.selected) {
+                selectedOrderMap.set(v.id, nextOrder++);
+              }
+            }
+            return (
             <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-medium text-zinc-700">
                   {t(
                     `画像管理・並び替え（${selectedCount} / ${spec.maxImages} 枚上限）`,
                     `Manage & Reorder Images (${selectedCount} / ${spec.maxImages} max)`
                   )}
                 </span>
-                {isOverMaxImages && (
-                  <span className="text-red-600 font-medium">
-                    {t("上限を超えています", "Over limit")}
-                  </span>
-                )}
+                <div className="flex items-center gap-2">
+                  {platformVariants.length > 1 && (
+                    <span className="text-[11px] text-zinc-400">
+                      {t("ドラッグで並び替え可", "Drag to reorder")}
+                    </span>
+                  )}
+                  {isOverMaxImages && (
+                    <span className="text-red-600 font-medium">
+                      {t("上限を超えています", "Over limit")}
+                    </span>
+                  )}
+                </div>
               </div>
-              <div className="flex flex-wrap gap-2">
-                {platformVariants.map((variant, idx) => (
+              <div className="flex flex-wrap gap-2.5">
+                {platformVariants.map((variant, idx) => {
+                  const selectedRank = selectedOrderMap.get(variant.id);
+                  const isDragging = draggedVariantId === variant.id;
+                  const isDragOver =
+                    dragOverVariantId === variant.id &&
+                    draggedVariantId !== null &&
+                    draggedVariantId !== variant.id;
+                  return (
                   <div
                     key={variant.id}
+                    draggable={platformVariants.length > 1}
+                    onDragStart={(e) => {
+                      setDraggedVariantId(variant.id);
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData("text/plain", variant.id);
+                    }}
+                    onDragOver={(e) => {
+                      if (!draggedVariantId || draggedVariantId === variant.id)
+                        return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = "move";
+                      setDragOverVariantId(variant.id);
+                    }}
+                    onDragLeave={() => {
+                      setDragOverVariantId((prev) =>
+                        prev === variant.id ? null : prev
+                      );
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const fromId =
+                        draggedVariantId ||
+                        e.dataTransfer.getData("text/plain");
+                      setDragOverVariantId(null);
+                      setDraggedVariantId(null);
+                      if (fromId && fromId !== variant.id) {
+                        void handleReorderByIds(fromId, variant.id);
+                      }
+                    }}
+                    onDragEnd={() => {
+                      setDraggedVariantId(null);
+                      setDragOverVariantId(null);
+                    }}
                     className={cn(
-                      "rounded-lg border p-1 bg-white space-y-1",
-                      idx === safeIdx ? "border-zinc-900" : "border-zinc-200"
+                      "rounded-lg border p-1.5 bg-white space-y-1.5 transition-all",
+                      idx === safeIdx
+                        ? "border-zinc-900 shadow-xs"
+                        : "border-zinc-200 hover:border-zinc-300",
+                      !variant.selected && "opacity-60",
+                      isDragging && "opacity-40 scale-95",
+                      isDragOver &&
+                        "border-indigo-500 ring-2 ring-indigo-500/40 bg-indigo-50/40"
                     )}
                   >
-                    <button
-                      type="button"
-                      onClick={() => setActiveVariantIdx(idx)}
-                      className="block rounded overflow-hidden cursor-pointer"
-                    >
-                      {variant.url && (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={variant.url}
-                          alt={`Variant ${idx + 1}`}
-                          className="w-16 h-16 object-cover"
-                        />
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setActiveVariantIdx(idx)}
+                        className="block rounded-md overflow-hidden cursor-pointer"
+                      >
+                        {variant.url && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={variant.url}
+                            alt={`Variant ${idx + 1}`}
+                            draggable={false}
+                            className="w-20 h-20 object-cover select-none"
+                          />
+                        )}
+                      </button>
+                      <span
+                        className={cn(
+                          "absolute top-1 left-1 px-1.5 py-0.5 rounded text-[10px] font-bold leading-none shadow-xs pointer-events-none",
+                          selectedRank === 1
+                            ? "bg-zinc-900 text-white"
+                            : selectedRank
+                              ? "bg-zinc-800/90 text-white"
+                              : "bg-zinc-200/95 text-zinc-600"
+                        )}
+                      >
+                        {selectedRank === 1
+                          ? `1 · ${t("表紙", "Cover")}`
+                          : selectedRank ?? "-"}
+                      </span>
+                      {platformVariants.length > 1 && (
+                        <span
+                          title={t("ドラッグして移動", "Drag to reorder")}
+                          className="absolute top-1 right-1 p-0.5 rounded bg-black/55 text-white cursor-grab active:cursor-grabbing"
+                        >
+                          <GripVertical className="w-3 h-3" />
+                        </span>
                       )}
-                    </button>
-                    <label className="flex items-center justify-center gap-1 text-[10px] text-zinc-600 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={variant.selected}
-                        onChange={(e) =>
-                          patchVariant(variant.id, {
-                            selected: e.target.checked,
-                          })
-                        }
-                      />
-                      #{idx + 1}
-                    </label>
-                    <div className="flex items-center justify-center gap-0.5">
-                      <button
-                        type="button"
-                        disabled={idx === 0}
-                        onClick={() => void handleReorderVariant(idx, -1)}
-                        className="px-1 py-0.5 rounded border border-zinc-200 text-[10px] text-zinc-600 hover:bg-zinc-100 disabled:opacity-30 cursor-pointer"
-                        title={t("左へ移動", "Move left")}
-                      >
-                        ←
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === platformVariants.length - 1}
-                        onClick={() => void handleReorderVariant(idx, 1)}
-                        className="px-1 py-0.5 rounded border border-zinc-200 text-[10px] text-zinc-600 hover:bg-zinc-100 disabled:opacity-30 cursor-pointer"
-                        title={t("右へ移動", "Move right")}
-                      >
-                        →
-                      </button>
+                    </div>
+                    <div className="flex items-center justify-between gap-1 px-0.5">
+                      <label className="inline-flex items-center gap-1 text-[10px] text-zinc-600 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={variant.selected}
+                          onChange={(e) =>
+                            patchVariant(variant.id, {
+                              selected: e.target.checked,
+                            })
+                          }
+                        />
+                        {selectedRank ? `#${selectedRank}` : t("除外", "Skip")}
+                      </label>
                       {mediaAssets.length > 1 && (
                         <button
                           type="button"
@@ -1666,11 +1753,35 @@ export function ReviewStudio({
                         </button>
                       )}
                     </div>
+                    {platformVariants.length > 1 && (
+                      <div className="flex items-center justify-center gap-1">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => void handleReorderVariant(idx, -1)}
+                          className="flex-1 py-0.5 rounded border border-zinc-200 text-[10px] text-zinc-600 hover:bg-zinc-100 disabled:opacity-30 cursor-pointer"
+                          title={t("左へ移動", "Move left")}
+                        >
+                          ←
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === platformVariants.length - 1}
+                          onClick={() => void handleReorderVariant(idx, 1)}
+                          className="flex-1 py-0.5 rounded border border-zinc-200 text-[10px] text-zinc-600 hover:bg-zinc-100 disabled:opacity-30 cursor-pointer"
+                          title={t("右へ移動", "Move right")}
+                        >
+                          →
+                        </button>
+                      </div>
+                    )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* Fit mode & Ratio controls */}
           {activeVariant && (
