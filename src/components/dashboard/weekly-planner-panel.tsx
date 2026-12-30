@@ -2,7 +2,14 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, CalendarDays, Clock, Loader2, Sparkles } from "lucide-react";
+import {
+  ArrowRight,
+  CalendarDays,
+  ChevronDown,
+  Clock,
+  Loader2,
+  Sparkles,
+} from "lucide-react";
 import { useLanguage } from "@/components/i18n/language-provider";
 import { cn } from "@/lib/utils";
 import type { WeeklyPlanIdea } from "@/app/api/campaigns/weekly-plan/route";
@@ -55,6 +62,7 @@ function buildCampaignHref(idea: WeeklyPlanIdea): string {
 
 export function WeeklyPlannerPanel() {
   const { t, locale } = useLanguage();
+  const [expanded, setExpanded] = useState(false);
   const [focus, setFocus] = useState("");
   const [ideas, setIdeas] = useState<WeeklyPlanIdea[]>([]);
   const [aiSource, setAiSource] = useState<"claude" | "local" | null>(null);
@@ -104,11 +112,16 @@ export function WeeklyPlannerPanel() {
   }
 
   return (
-    <section className="rounded-xl border border-zinc-200 bg-white p-5 space-y-4">
-      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-indigo-600" />
+    <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+        className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-zinc-50/70 transition-colors cursor-pointer"
+      >
+        <div className="space-y-0.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
             <h2 className="text-sm font-semibold text-zinc-900">
               AI Weekly Content Planner
             </h2>
@@ -132,36 +145,44 @@ export function WeeklyPlannerPanel() {
             )}
           </p>
         </div>
+        <ChevronDown
+          className={cn(
+            "w-4 h-4 text-zinc-500 shrink-0 transition-transform",
+            expanded && "rotate-180"
+          )}
+        />
+      </button>
 
-        <form
-          onSubmit={handleGenerate}
-          className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full md:w-auto"
-        >
-          <input
-            type="text"
-            value={focus}
-            onChange={(e) => setFocus(e.target.value)}
-            placeholder={t(
-              "例: SaaS UI改善, デザインTips...",
-              "e.g. SaaS UI redesign, design tips..."
-            )}
-            maxLength={120}
-            className="w-full sm:w-64 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:bg-white focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={loading}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-60 cursor-pointer shrink-0 transition-colors"
+      {expanded && (
+        <div className="px-5 pb-5 pt-3 border-t border-zinc-100 space-y-4">
+          <form
+            onSubmit={handleGenerate}
+            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full"
           >
-            {loading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Sparkles className="w-3.5 h-3.5" />
-            )}
-            {t("プラン生成", "Generate Plan")}
-          </button>
-        </form>
-      </div>
+            <input
+              type="text"
+              value={focus}
+              onChange={(e) => setFocus(e.target.value)}
+              placeholder={t(
+                "例: SaaS UI改善, デザインTips...",
+                "e.g. SaaS UI redesign, design tips..."
+              )}
+              maxLength={120}
+              className="flex-1 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:bg-white focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={loading}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-60 cursor-pointer shrink-0 transition-colors"
+            >
+              {loading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+              {t("プラン生成", "Generate Plan")}
+            </button>
+          </form>
 
       {error && (
         <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
@@ -252,6 +273,8 @@ export function WeeklyPlannerPanel() {
               </div>
             );
           })}
+        </div>
+      )}
         </div>
       )}
     </section>

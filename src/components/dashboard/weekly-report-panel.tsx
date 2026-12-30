@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   Check,
+  ChevronDown,
   Copy,
   Download,
   FileText,
@@ -12,6 +13,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { useLanguage } from "@/components/i18n/language-provider";
+import { cn } from "@/lib/utils";
 
 interface WeeklyReportData {
   stats: {
@@ -35,6 +37,7 @@ interface WeeklyReportData {
 
 export function WeeklyReportPanel() {
   const { t } = useLanguage();
+  const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<WeeklyReportData | null>(null);
@@ -99,12 +102,17 @@ export function WeeklyReportPanel() {
   }
 
   return (
-    <div className="rounded-xl border border-zinc-200 bg-white p-5 space-y-4 flex flex-col">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="space-y-1">
+    <div className="rounded-xl border border-zinc-200 bg-white overflow-hidden flex flex-col">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+        className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-zinc-50/70 transition-colors cursor-pointer"
+      >
+        <div className="space-y-0.5 min-w-0">
           <div className="flex items-center gap-2">
-            <FileText className="w-4 h-4 text-zinc-700" />
-            <h2 className="text-base font-semibold text-zinc-900">
+            <FileText className="w-4 h-4 text-zinc-700 shrink-0" />
+            <h2 className="text-sm font-semibold text-zinc-900">
               AI Weekly Executive Report
             </h2>
           </div>
@@ -115,23 +123,33 @@ export function WeeklyReportPanel() {
             )}
           </p>
         </div>
-
-        <button
-          type="button"
-          onClick={handleGenerate}
-          disabled={loading}
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-60 transition-colors shrink-0"
-        >
-          {loading ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <Sparkles className="w-3.5 h-3.5" />
+        <ChevronDown
+          className={cn(
+            "w-4 h-4 text-zinc-500 shrink-0 transition-transform",
+            expanded && "rotate-180"
           )}
-          {loading
-            ? t("生成中...", "Generating...")
-            : t("レポート生成", "Generate Report")}
-        </button>
-      </div>
+        />
+      </button>
+
+      {expanded && (
+        <div className="px-5 pb-5 pt-3 border-t border-zinc-100 space-y-4 flex flex-col">
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={handleGenerate}
+              disabled={loading}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-60 transition-colors shrink-0 cursor-pointer"
+            >
+              {loading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+              {loading
+                ? t("生成中...", "Generating...")
+                : t("レポート生成", "Generate Report")}
+            </button>
+          </div>
 
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
@@ -226,6 +244,8 @@ export function WeeklyReportPanel() {
               {t(".mdをダウンロード", "Download .md")}
             </button>
           </div>
+        </div>
+      )}
         </div>
       )}
     </div>

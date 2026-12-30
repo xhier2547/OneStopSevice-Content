@@ -29,6 +29,9 @@ import {
   Crop,
   Download,
   GripVertical,
+  Copy,
+  Check,
+  ChevronDown,
 } from "lucide-react";
 import { VisualImageCropper } from "@/components/campaigns/visual-image-cropper";
 import type { CropRect } from "@/lib/media-processor";
@@ -241,6 +244,60 @@ export function ReviewStudio({
     type: "success" | "error";
     text: string;
   } | null>(null);
+  const [copiedPost, setCopiedPost] = useState(false);
+  const [savedSnapshots, setSavedSnapshots] = useState<
+    Record<Platform, { caption: string; hashtags: string }>
+  >(() => {
+    const init = {} as Record<Platform, { caption: string; hashtags: string }>;
+    for (const p of initialData.platformPosts) {
+      init[p.platform] = {
+        caption: p.editedCaptionJp,
+        hashtags: p.hashtags.join("\u0000"),
+      };
+    }
+    return init;
+  });
+
+  useEffect(() => {
+    if (!notice || notice.type !== "success") return;
+    const timer = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  function isPostDirty(post: PlatformPost): boolean {
+    const snap = savedSnapshots[post.platform];
+    if (!snap) return false;
+    return (
+      post.editedCaptionJp !== snap.caption ||
+      post.hashtags.join("\u0000") !== snap.hashtags
+    );
+  }
+
+  async function handleCopyPost() {
+    const parts = [
+      currentPost.editedCaptionJp.trim(),
+      currentPost.hashtags.join(" ").trim(),
+    ].filter(Boolean);
+    const fullText = parts.join("\n\n");
+    if (!fullText) return;
+    try {
+      await navigator.clipboard.writeText(fullText);
+      setCopiedPost(true);
+      setNotice({
+        type: "success",
+        text: t(
+          `${spec.label} の本文とハッシュタグをコピーしました。`,
+          `Copied ${spec.label} caption & hashtags.`
+        ),
+      });
+      setTimeout(() => setCopiedPost(false), 2000);
+    } catch {
+      setNotice({
+        type: "error",
+        text: t("コピーに失敗しました。", "Failed to copy post to clipboard."),
+      });
+    }
+  }
 
   const currentPost = posts.find((p) => p.platform === activePlatform)!;
   const spec = PLATFORM_SPECS[activePlatform];
@@ -498,6 +555,19 @@ export function ReviewStudio({
       setCampaignTitle(json.data.campaign.title);
       setPosts(json.data.platformPosts);
       setCampaignStatus(json.data.campaign.status);
+      if (regenerateAll) {
+        const nextSnaps = {} as Record<
+          Platform,
+          { caption: string; hashtags: string }
+        >;
+        for (const p of json.data.platformPosts as PlatformPost[]) {
+          nextSnaps[p.platform] = {
+            caption: p.editedCaptionJp,
+            hashtags: p.hashtags.join("\u0000"),
+          };
+        }
+        setSavedSnapshots(nextSnaps);
+      }
 
       if (regenerateAll) {
         const sourceLabel =
@@ -739,6 +809,13 @@ export function ReviewStudio({
       setPosts((prev) =>
         prev.map((p) => (p.platform === activePlatform ? json.data : p))
       );
+      setSavedSnapshots((prev) => ({
+        ...prev,
+        [activePlatform]: {
+          caption: (json.data as PlatformPost).editedCaptionJp,
+          hashtags: (json.data as PlatformPost).hashtags.join("\u0000"),
+        },
+      }));
       setCampaignStatus(json.campaignStatus);
       setNotice({
         type: "success",
@@ -809,6 +886,13 @@ export function ReviewStudio({
       setPosts((prev) =>
         prev.map((p) => (p.platform === activePlatform ? json.data : p))
       );
+      setSavedSnapshots((prev) => ({
+        ...prev,
+        [activePlatform]: {
+          caption: (json.data as PlatformPost).editedCaptionJp,
+          hashtags: (json.data as PlatformPost).hashtags.join("\u0000"),
+        },
+      }));
       setCampaignStatus(json.campaignStatus);
 
       if (json.result?.ok) {
@@ -849,6 +933,13 @@ export function ReviewStudio({
       setPosts((prev) =>
         prev.map((p) => (p.platform === activePlatform ? json.data : p))
       );
+      setSavedSnapshots((prev) => ({
+        ...prev,
+        [activePlatform]: {
+          caption: (json.data as PlatformPost).editedCaptionJp,
+          hashtags: (json.data as PlatformPost).hashtags.join("\u0000"),
+        },
+      }));
       setCampaignStatus(json.campaignStatus);
       setInstruction("");
       const sourceLabel =
@@ -1388,7 +1479,18 @@ export function ReviewStudio({
                   : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50"
               )}
             >
+            <div className="flex items-center gap-2">
               <span>{s.label}</span>
+              {isPostDirty(p) && (
+                <span
+                  title={t("未保存の変更があります", "Unsaved changes")}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[9px] font-semibold"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                  {t("未保存", "Unsaved")}
+                </span>
+              )}
+            </div>
               {p.reviewNotes?.trim() && (
                 <MessageSquareText
                   className={cn(
@@ -2190,6 +2292,24 @@ export function ReviewStudio({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                onClick={() => void handleCopyPost()}
+                disabled={
+                  !currentPost.editedCaptionJp.trim() &&
+                  currentPost.hashtags.length === 0
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-zinc-200 bg-white text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 cursor-pointer"
+              >
+                {copiedPost ? (
+                  <Check className="w-3 h-3 text-emerald-600" />
+                ) : (
+                  <Copy className="w-3 h-3" />
+                )}
+                {copiedPost
+                  ? t("コピー済み", "Copied")
+                  : t("全文コピー", "Copy Post")}
+              </button>
+              <button
+                type="button"
                 disabled={
                   checkingTone || !currentPost.editedCaptionJp.trim()
                 }
@@ -2441,43 +2561,55 @@ export function ReviewStudio({
             </div>
           )}
 
-          <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3 space-y-2">
-            <div className="flex items-center justify-between gap-2">
+          <details
+            key={`notes-${activePlatform}`}
+            open={Boolean(currentPost.reviewNotes?.trim())}
+            className="group rounded-lg border border-zinc-200 bg-zinc-50/70"
+          >
+            <summary className="list-none cursor-pointer px-3 py-2.5 flex items-center justify-between gap-2 select-none">
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-700">
                 <MessageSquareText className="w-3.5 h-3.5" />
                 {t(
                   "レビュー・日本語チェックメモ",
                   "Review / Japanese Proofread Notes"
                 )}
+                {currentPost.reviewNotes?.trim() && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                )}
               </span>
-              {currentPost.approvedBy && (
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700">
-                  Approved by {currentPost.approvedBy}
-                </span>
-              )}
+              <span className="inline-flex items-center gap-2">
+                {currentPost.approvedBy && (
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700">
+                    Approved by {currentPost.approvedBy}
+                  </span>
+                )}
+                <ChevronDown className="w-3.5 h-3.5 text-zinc-500 transition-transform group-open:rotate-180" />
+              </span>
+            </summary>
+            <div className="px-3 pb-3 space-y-2 border-t border-zinc-200/70 pt-2">
+              <textarea
+                rows={2}
+                value={currentPost.reviewNotes ?? ""}
+                onChange={(e) => updateLocalPost({ reviewNotes: e.target.value })}
+                placeholder={t(
+                  "例: 敬語がやや硬いため、語尾をもう少し親しみやすく調整してください。",
+                  "e.g. Polish Japanese keigo slightly warmer before approving."
+                )}
+                className="w-full rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900"
+              />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={savingNotes}
+                  onClick={handleSaveReviewNotes}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-zinc-300 bg-white text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 cursor-pointer"
+                >
+                  {savingNotes && <Loader2 className="w-3 h-3 animate-spin" />}
+                  {t("メモを保存", "Save Note")}
+                </button>
+              </div>
             </div>
-            <textarea
-              rows={2}
-              value={currentPost.reviewNotes ?? ""}
-              onChange={(e) => updateLocalPost({ reviewNotes: e.target.value })}
-              placeholder={t(
-                "例: 敬語がやや硬いため、語尾をもう少し親しみやすく調整してください。",
-                "e.g. Polish Japanese keigo slightly warmer before approving."
-              )}
-              className="w-full rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900"
-            />
-            <div className="flex justify-end">
-              <button
-                type="button"
-                disabled={savingNotes}
-                onClick={handleSaveReviewNotes}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-zinc-300 bg-white text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 cursor-pointer"
-              >
-                {savingNotes && <Loader2 className="w-3 h-3 animate-spin" />}
-                {t("メモを保存", "Save Note")}
-              </button>
-            </div>
-          </div>
+          </details>
 
           {/* X Weighted Counter */}
           {activePlatform === "x" && (
@@ -2602,38 +2734,55 @@ export function ReviewStudio({
             </p>
           </div>
 
-          {/* Regenerate */}
-          <div className="pt-3 border-t border-zinc-100 space-y-2">
-            <span className="text-xs font-medium text-zinc-700">
-              {t(
-                "AI Regenerate（このプラットフォームのみ再生成）",
-                "AI Regenerate (this platform only)"
-              )}
-            </span>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={instruction}
-                onChange={(e) => setInstruction(e.target.value)}
-                placeholder={t(
-                  "例: もっと簡潔に、少し親しみやすく",
-                  "e.g. Make it shorter and friendlier"
+          {/* Regenerate (collapsible secondary tool) */}
+          <details className="group rounded-lg border border-zinc-200 bg-zinc-50/50">
+            <summary className="list-none cursor-pointer px-3 py-2.5 flex items-center justify-between gap-2 text-xs font-medium text-zinc-700 select-none">
+              <span className="inline-flex items-center gap-1.5">
+                <RefreshCw className="w-3.5 h-3.5 text-zinc-500" />
+                {t(
+                  "AI Regenerate（このプラットフォームのみ再生成）",
+                  "AI Regenerate (this platform only)"
                 )}
-                className="flex-1 rounded-lg border border-zinc-300 px-3 py-1.5 text-xs"
-              />
-              <button
-                type="button"
-                disabled={regenerating}
-                onClick={handleRegenerate}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-60 cursor-pointer"
-              >
-                <RefreshCw
-                  className={cn("w-3.5 h-3.5", regenerating && "animate-spin")}
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 text-zinc-500 transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="px-3 pb-3 pt-2 border-t border-zinc-200/70 space-y-2">
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={instruction}
+                  onChange={(e) => setInstruction(e.target.value)}
+                  placeholder={t(
+                    "例: もっと簡潔に、少し親しみやすく",
+                    "e.g. Make it shorter and friendlier"
+                  )}
+                  className="flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs"
                 />
-                {t("再生成", "Regenerate")}
-              </button>
+                <button
+                  type="button"
+                  disabled={regenerating}
+                  onClick={handleRegenerate}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-60 cursor-pointer"
+                >
+                  <RefreshCw
+                    className={cn("w-3.5 h-3.5", regenerating && "animate-spin")}
+                  />
+                  {t("再生成", "Regenerate")}
+                </button>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={publishing || savingPost}
+                  onClick={() => handlePublish(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-red-200 bg-white text-[11px] font-medium text-red-700 hover:bg-red-50 disabled:opacity-60 cursor-pointer"
+                  title="失敗・リトライ動作をテストします"
+                >
+                  {t("失敗テスト（QA用）", "Simulate Error (QA)")}
+                </button>
+              </div>
             </div>
-          </div>
+          </details>
 
           {/* Published / Failed status banner */}
           {currentPost.publishStatus === "published" && (
@@ -2681,17 +2830,24 @@ export function ReviewStudio({
             </div>
           )}
 
-          {/* Actions: Save, Approve, Schedule, Publish / Retry */}
-          <div className="pt-4 border-t border-zinc-100 space-y-3 mt-auto">
+          {/* Sticky Actions: Save, Approve, Schedule, Publish / Retry */}
+          <div className="sticky bottom-3 z-20 rounded-xl border border-zinc-200 bg-white/95 backdrop-blur p-3 shadow-sm space-y-3 mt-auto">
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 disabled={savingPost || publishing}
                 onClick={() => savePost()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-800 hover:bg-zinc-50 cursor-pointer"
+                className={cn(
+                  "inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-xs font-medium cursor-pointer",
+                  isPostDirty(currentPost)
+                    ? "border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                    : "border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50"
+                )}
               >
                 <Save className="w-3.5 h-3.5" />
-                {t("保存", "Save")}
+                {isPostDirty(currentPost)
+                  ? t("保存（未保存あり）", "Save*")
+                  : t("保存", "Save")}
               </button>
               <button
                 type="button"
@@ -2762,15 +2918,6 @@ export function ReviewStudio({
                   Publish Now (Dry-Run)
                 </button>
               )}
-              <button
-                type="button"
-                disabled={publishing || savingPost}
-                onClick={() => handlePublish(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-red-200 bg-white text-[11px] font-medium text-red-700 hover:bg-red-50 disabled:opacity-60 cursor-pointer"
-                title="失敗・リトライ動作をテストします"
-              >
-                {t("失敗テスト", "Simulate Error")}
-              </button>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -2836,6 +2983,35 @@ export function ReviewStudio({
             setCropperOpen(false);
           }}
         />
+      )}
+
+      {/* Floating Bottom-Right Toast Notification */}
+      {notice && (
+        <div
+          role={notice.type === "error" ? "alert" : "status"}
+          aria-live="polite"
+          className={cn(
+            "fixed bottom-5 right-5 z-40 max-w-sm flex items-start gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg backdrop-blur",
+            notice.type === "success"
+              ? "border-emerald-200 bg-emerald-50/95 text-emerald-900"
+              : "border-red-200 bg-red-50/95 text-red-900"
+          )}
+        >
+          {notice.type === "success" ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 mt-0.5" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+          )}
+          <span className="flex-1 leading-snug">{notice.text}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            aria-label={t("通知を閉じる", "Dismiss notification")}
+            className="text-current opacity-60 hover:opacity-100 cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
       )}
     </div>
   );
