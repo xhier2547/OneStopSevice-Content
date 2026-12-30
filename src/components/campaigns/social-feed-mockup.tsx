@@ -22,8 +22,12 @@ import {
   type PlatformMediaVariant,
   type PlatformPost,
 } from "@/types/domain";
+import { FOLD_LINE_LIMITS } from "@/lib/japanese-marketing";
+import { useLanguage } from "@/components/i18n/language-provider";
 import { countXWeightedChars, X_MAX_WEIGHT } from "@/lib/x-text";
 import { cn } from "@/lib/utils";
+
+export type PreviewReadingMode = "collapsed" | "full";
 
 interface VariantWithUrl extends PlatformMediaVariant {
   url: string | null;
@@ -35,6 +39,29 @@ interface SocialFeedMockupProps {
   variants: VariantWithUrl[];
   brandName?: string;
   onEditClick?: () => void;
+  readingMode?: PreviewReadingMode;
+}
+
+function truncateForFeed(
+  text: string,
+  maxLines: number,
+  maxChars: number
+): { text: string; truncated: boolean } {
+  const lines = text.split(/\r?\n/);
+  let truncated = false;
+  let candidate = text;
+
+  if (lines.length > maxLines) {
+    candidate = lines.slice(0, maxLines).join("\n");
+    truncated = true;
+  }
+
+  if (candidate.length > maxChars) {
+    candidate = candidate.slice(0, maxChars).replace(/\s+$/, "");
+    truncated = true;
+  }
+
+  return { text: candidate, truncated };
 }
 
 const STATUS_PILL_STYLE: Record<string, string> = {
@@ -94,9 +121,21 @@ export function SocialFeedMockup({
   variants,
   brandName = "alt-design-office.tech",
   onEditClick,
+  readingMode = "collapsed",
 }: SocialFeedMockupProps) {
-  const [expanded, setExpanded] = useState(false);
+  const { t } = useLanguage();
+  const [override, setOverride] = useState<{
+    mode: PreviewReadingMode;
+    expanded: boolean;
+  } | null>(null);
   const [carouselIdx, setCarouselIdx] = useState(0);
+
+  const isExpanded =
+    override && override.mode === readingMode
+      ? override.expanded
+      : readingMode === "full";
+  const toggleExpanded = () =>
+    setOverride({ mode: readingMode, expanded: !isExpanded });
 
   const spec = PLATFORM_SPECS[platform];
   const images = variants
@@ -114,6 +153,39 @@ export function SocialFeedMockup({
   const xWeight = platform === "x" ? countXWeightedChars(caption) : 0;
   const isXOver = platform === "x" && xWeight > X_MAX_WEIGHT;
 
+  const renderFoldBadgeAndToggle = (isFoldable: boolean) => {
+    const foldBadge = isFoldable ? (
+      <span
+        className={cn(
+          "text-[10px] font-medium px-2 py-0.5 rounded-full border",
+          !isExpanded
+            ? "bg-amber-50 text-amber-800 border-amber-200"
+            : "bg-zinc-100 text-zinc-600 border-zinc-200"
+        )}
+      >
+        {!isExpanded
+          ? t("折り返しあり", "Folded")
+          : t("全文表示中", "Full")}
+      </span>
+    ) : (
+      <span className="text-[10px] font-medium px-2 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200">
+        {t("全文表示", "Fits in feed")}
+      </span>
+    );
+
+    const cardToggle = isFoldable ? (
+      <button
+        type="button"
+        onClick={toggleExpanded}
+        className="inline-flex items-center px-2 py-1 rounded-md border border-zinc-200 bg-white text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+      >
+        {isExpanded ? t("省略", "Fold") : t("全文", "Full")}
+      </button>
+    ) : null;
+
+    return { foldBadge, cardToggle };
+  };
+
   const editButton = onEditClick ? (
     <button
       type="button"
@@ -121,22 +193,35 @@ export function SocialFeedMockup({
       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-zinc-200 bg-white text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 cursor-pointer"
     >
       <Pencil className="w-3 h-3" />
-      このSNSを編集
+      {t("このSNSを編集", "Edit")}
     </button>
   ) : null;
 
   if (platform === "linkedin") {
-    const isLong = caption.length > 110 || caption.split("\n").length > 3;
+    const { text: foldedText, truncated } = truncateForFeed(
+      caption,
+      3,
+      FOLD_LINE_LIMITS.linkedin
+    );
+    const hasHiddenHashtags = hashtagsLine.length > 0;
+    const isFoldable = truncated || hasHiddenHashtags;
+    const showFolded = !isExpanded && isFoldable;
+    const { foldBadge, cardToggle } = renderFoldBadgeAndToggle(isFoldable);
+
     return (
       <article className="rounded-xl border border-zinc-200 bg-white shadow-xs overflow-hidden flex flex-col">
         <div className="px-4 py-2.5 bg-zinc-50 border-b border-zinc-100 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-semibold text-[#0a66c2]">
               LinkedIn Preview
             </span>
             <StatusBadge status={post.publishStatus} />
+            {foldBadge}
           </div>
-          {editButton}
+          <div className="flex items-center gap-1.5">
+            {cardToggle}
+            {editButton}
+          </div>
         </div>
 
         {/* LinkedIn header */}
@@ -159,29 +244,39 @@ export function SocialFeedMockup({
           </div>
         </div>
 
-        {/* Caption with 3-line clamp */}
+        {/* Caption with realistic feed fold */}
         <div className="px-4 pb-3 space-y-2 text-[13px] leading-relaxed text-zinc-800">
-          <div
-            className={cn(
-              "whitespace-pre-wrap break-words",
-              !expanded && isLong && "line-clamp-3"
+          <div className="whitespace-pre-wrap break-words">
+            {renderRichText(
+              showFolded ? foldedText : caption,
+              "text-[#0a66c2] hover:underline"
             )}
-          >
-            {renderRichText(caption, "text-[#0a66c2] hover:underline")}
+            {showFolded && (
+              <>
+                <span className="text-zinc-500">… </span>
+                <button
+                  type="button"
+                  onClick={toggleExpanded}
+                  className="text-xs font-medium text-zinc-500 hover:text-[#0a66c2] cursor-pointer"
+                >
+                  {t("さらに表示", "See more")}
+                </button>
+              </>
+            )}
           </div>
-          {isLong && (
-            <button
-              type="button"
-              onClick={() => setExpanded((prev) => !prev)}
-              className="text-xs font-medium text-zinc-500 hover:text-[#0a66c2] cursor-pointer"
-            >
-              {expanded ? "折りたたむ" : "さらに表示"}
-            </button>
-          )}
-          {hashtagsLine && (
+          {!showFolded && hashtagsLine && (
             <div className="text-xs font-medium text-[#0a66c2] break-words">
               {hashtagsLine}
             </div>
+          )}
+          {!showFolded && isFoldable && (
+            <button
+              type="button"
+              onClick={toggleExpanded}
+              className="text-xs font-medium text-zinc-500 hover:text-[#0a66c2] cursor-pointer"
+            >
+              {t("折りたたむ", "Show less")}
+            </button>
           )}
         </div>
 
@@ -249,14 +344,23 @@ export function SocialFeedMockup({
   }
 
   if (platform === "x") {
+    const { text: foldedText, truncated } = truncateForFeed(
+      caption,
+      6,
+      FOLD_LINE_LIMITS.x
+    );
+    const showFolded = !isExpanded && truncated;
+    const { foldBadge, cardToggle } = renderFoldBadgeAndToggle(truncated);
+
     return (
       <article className="rounded-xl border border-zinc-200 bg-white shadow-xs overflow-hidden flex flex-col">
         <div className="px-4 py-2.5 bg-zinc-50 border-b border-zinc-100 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-semibold text-zinc-900">
               X (Twitter) Preview
             </span>
             <StatusBadge status={post.publishStatus} />
+            {foldBadge}
             {isXOver && (
               <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200">
                 <AlertTriangle className="w-3 h-3" />
@@ -264,7 +368,10 @@ export function SocialFeedMockup({
               </span>
             )}
           </div>
-          {editButton}
+          <div className="flex items-center gap-1.5">
+            {cardToggle}
+            {editButton}
+          </div>
         </div>
 
         <div className="p-4 flex gap-3 flex-1">
@@ -279,8 +386,22 @@ export function SocialFeedMockup({
               </span>
             </div>
 
-            <div className="text-[14px] leading-relaxed text-zinc-900 whitespace-pre-wrap break-words">
-              {renderRichText(caption, "text-sky-600")}
+            <div className="space-y-1.5">
+              <div className="text-[14px] leading-relaxed text-zinc-900 whitespace-pre-wrap break-words">
+                {renderRichText(showFolded ? foldedText : caption, "text-sky-600")}
+                {showFolded && <span className="text-zinc-500">…</span>}
+              </div>
+              {truncated && (
+                <button
+                  type="button"
+                  onClick={toggleExpanded}
+                  className="text-xs font-medium text-sky-600 hover:underline cursor-pointer"
+                >
+                  {isExpanded
+                    ? t("折りたたむ", "Show less")
+                    : t("さらに表示", "Show more")}
+                </button>
+              )}
             </div>
 
             {/* X Media Grid (1, 2, 3, or 4) */}
@@ -375,16 +496,30 @@ export function SocialFeedMockup({
   }
 
   if (platform === "facebook") {
+    const { text: foldedText, truncated } = truncateForFeed(
+      caption,
+      4,
+      FOLD_LINE_LIMITS.facebook
+    );
+    const hasHiddenHashtags = hashtagsLine.length > 0;
+    const isFoldable = truncated || hasHiddenHashtags;
+    const showFolded = !isExpanded && isFoldable;
+    const { foldBadge, cardToggle } = renderFoldBadgeAndToggle(isFoldable);
+
     return (
       <article className="rounded-xl border border-zinc-200 bg-white shadow-xs overflow-hidden flex flex-col">
         <div className="px-4 py-2.5 bg-zinc-50 border-b border-zinc-100 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-semibold text-indigo-700">
               Facebook Preview
             </span>
             <StatusBadge status={post.publishStatus} />
+            {foldBadge}
           </div>
-          {editButton}
+          <div className="flex items-center gap-1.5">
+            {cardToggle}
+            {editButton}
+          </div>
         </div>
 
         <div className="p-4 pb-2 flex items-center gap-2.5">
@@ -405,12 +540,36 @@ export function SocialFeedMockup({
 
         <div className="px-4 pb-3 space-y-2 text-[13px] leading-relaxed text-zinc-800">
           <div className="whitespace-pre-wrap break-words">
-            {renderRichText(caption, "text-indigo-600 hover:underline")}
+            {renderRichText(
+              showFolded ? foldedText : caption,
+              "text-indigo-600 hover:underline"
+            )}
+            {showFolded && (
+              <>
+                <span className="text-zinc-500">… </span>
+                <button
+                  type="button"
+                  onClick={toggleExpanded}
+                  className="text-xs font-medium text-zinc-600 hover:text-indigo-600 cursor-pointer"
+                >
+                  {t("もっと見る", "See more")}
+                </button>
+              </>
+            )}
           </div>
-          {hashtagsLine && (
+          {!showFolded && hashtagsLine && (
             <div className="text-xs font-medium text-indigo-600 break-words">
               {hashtagsLine}
             </div>
+          )}
+          {!showFolded && isFoldable && (
+            <button
+              type="button"
+              onClick={toggleExpanded}
+              className="text-xs font-medium text-zinc-500 hover:text-indigo-600 cursor-pointer"
+            >
+              {t("折りたたむ", "Show less")}
+            </button>
           )}
         </div>
 
@@ -478,16 +637,31 @@ export function SocialFeedMockup({
 
   // Instagram
   const currentIgImage = images[safeCarouselIdx];
+  const { text: igFoldedText, truncated: igTruncated } = truncateForFeed(
+    caption,
+    2,
+    Math.max(80, FOLD_LINE_LIMITS.instagram - 18)
+  );
+  const igHasHiddenHashtags = hashtagsLine.length > 0;
+  const igIsFoldable = igTruncated || igHasHiddenHashtags;
+  const igShowFolded = !isExpanded && igIsFoldable;
+  const { foldBadge: igFoldBadge, cardToggle: igCardToggle } =
+    renderFoldBadgeAndToggle(igIsFoldable);
+
   return (
     <article className="rounded-xl border border-zinc-200 bg-white shadow-xs overflow-hidden flex flex-col">
       <div className="px-4 py-2.5 bg-zinc-50 border-b border-zinc-100 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-[11px] font-semibold text-pink-600">
             Instagram Preview
           </span>
           <StatusBadge status={post.publishStatus} />
+          {igFoldBadge}
         </div>
-        {editButton}
+        <div className="flex items-center gap-1.5">
+          {igCardToggle}
+          {editButton}
+        </div>
       </div>
 
       {/* IG Header */}
@@ -592,10 +766,34 @@ export function SocialFeedMockup({
           <span className="font-semibold text-zinc-900 mr-1.5">
             alt_design_office
           </span>
-          {renderRichText(caption, "text-sky-700")}
+          {renderRichText(
+            igShowFolded ? igFoldedText : caption,
+            "text-sky-700"
+          )}
+          {igShowFolded && (
+            <>
+              <span className="text-zinc-500">… </span>
+              <button
+                type="button"
+                onClick={toggleExpanded}
+                className="text-xs font-medium text-zinc-500 hover:text-zinc-800 cursor-pointer"
+              >
+                {t("続きを読む", "more")}
+              </button>
+            </>
+          )}
         </div>
-        {hashtagsLine && (
+        {!igShowFolded && hashtagsLine && (
           <div className="text-xs text-sky-700 break-words">{hashtagsLine}</div>
+        )}
+        {!igShowFolded && igIsFoldable && (
+          <button
+            type="button"
+            onClick={toggleExpanded}
+            className="text-xs font-medium text-zinc-500 hover:text-zinc-800 cursor-pointer"
+          >
+            {t("折りたたむ", "Show less")}
+          </button>
         )}
 
         {hasRawUrl && (

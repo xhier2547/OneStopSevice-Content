@@ -31,7 +31,10 @@ import {
 } from "lucide-react";
 import { VisualImageCropper } from "@/components/campaigns/visual-image-cropper";
 import type { CropRect } from "@/lib/media-processor";
-import { SocialFeedMockup } from "@/components/campaigns/social-feed-mockup";
+import {
+  SocialFeedMockup,
+  type PreviewReadingMode,
+} from "@/components/campaigns/social-feed-mockup";
 import {
   OUTPUT_LANGUAGES,
   PLATFORMS,
@@ -216,6 +219,8 @@ export function ReviewStudio({
     "edit"
   );
   const [leftTab, setLeftTab] = useState<"media" | "preview">("media");
+  const [previewReadingMode, setPreviewReadingMode] =
+    useState<PreviewReadingMode>("collapsed");
   const [activeVariantIdx, setActiveVariantIdx] = useState(0);
 
   const [savingPost, setSavingPost] = useState(false);
@@ -1273,25 +1278,68 @@ export function ReviewStudio({
           </section>
         </div>
       ) : viewMode === "side_by_side" ? (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-          {PLATFORMS.map((platform) => {
-            const p = posts.find((x) => x.platform === platform)!;
-            const pVariants = variants.filter((v) => v.platformPostId === p.id);
-            return (
-              <SocialFeedMockup
-                key={platform}
-                platform={platform}
-                post={p}
-                variants={pVariants}
-                brandName={DEFAULT_BRAND_GUIDELINES.brandName}
-                onEditClick={() => {
-                  setActivePlatform(platform);
-                  setActiveVariantIdx(0);
-                  setViewMode("edit");
-                }}
-              />
-            );
-          })}
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-4 py-3">
+            <div className="text-xs text-zinc-600">
+              {previewReadingMode === "collapsed"
+                ? t(
+                    "実際のフィードで折りたたまれる見え方（さらに表示 / 続きを読む）を確認できます。",
+                    "Showing how each post folds on real feeds (See more / more)."
+                  )
+                : t(
+                    "4SNSすべての本文とハッシュタグを全文表示しています。",
+                    "Showing full expanded captions and hashtags across all 4 platforms."
+                  )}
+            </div>
+            <div className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-0.5">
+              <button
+                type="button"
+                onClick={() => setPreviewReadingMode("collapsed")}
+                className={cn(
+                  "px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer",
+                  previewReadingMode === "collapsed"
+                    ? "bg-zinc-900 text-white"
+                    : "text-zinc-600 hover:text-zinc-900"
+                )}
+              >
+                {t("フィード表示（省略）", "Feed View (Collapsed)")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewReadingMode("full")}
+                className={cn(
+                  "px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer",
+                  previewReadingMode === "full"
+                    ? "bg-zinc-900 text-white"
+                    : "text-zinc-600 hover:text-zinc-900"
+                )}
+              >
+                {t("全文表示（Full Reading）", "Full Reading")}
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+            {PLATFORMS.map((platform) => {
+              const p = posts.find((x) => x.platform === platform)!;
+              const pVariants = variants.filter((v) => v.platformPostId === p.id);
+              return (
+                <SocialFeedMockup
+                  key={platform}
+                  platform={platform}
+                  post={p}
+                  variants={pVariants}
+                  brandName={DEFAULT_BRAND_GUIDELINES.brandName}
+                  readingMode={previewReadingMode}
+                  onEditClick={() => {
+                    setActivePlatform(platform);
+                    setActiveVariantIdx(0);
+                    setViewMode("edit");
+                  }}
+                />
+              );
+            })}
+          </div>
         </div>
       ) : (
       <>
@@ -1397,6 +1445,34 @@ export function ReviewStudio({
                 {t("SNSフィードプレビュー", "Feed Preview")}
               </button>
             </div>
+            {leftTab === "preview" && (
+              <div className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setPreviewReadingMode("collapsed")}
+                  className={cn(
+                    "px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer",
+                    previewReadingMode === "collapsed"
+                      ? "bg-zinc-900 text-white"
+                      : "text-zinc-600 hover:text-zinc-900"
+                  )}
+                >
+                  {t("省略", "Folded")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewReadingMode("full")}
+                  className={cn(
+                    "px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer",
+                    previewReadingMode === "full"
+                      ? "bg-zinc-900 text-white"
+                      : "text-zinc-600 hover:text-zinc-900"
+                  )}
+                >
+                  {t("全文", "Full")}
+                </button>
+              </div>
+            )}
             {leftTab === "media" && activeVariant && (
               <div className="flex flex-wrap items-center gap-2">
                 {activeVariant.url && (
@@ -1475,6 +1551,7 @@ export function ReviewStudio({
               post={currentPost}
               variants={platformVariants}
               brandName={DEFAULT_BRAND_GUIDELINES.brandName}
+              readingMode={previewReadingMode}
             />
           ) : (
           <>

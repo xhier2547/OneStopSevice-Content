@@ -75,6 +75,7 @@
 - [x] **Review Studio Image Management (`/api/campaigns/[id]/media`)**: อัปโหลดรูปเพิ่มเติม, ลบรูป, เรียงลำดับรูป (`←`/`→`), และ **Interactive Visual Image Cropper** (ลากมุมกรอบครอป, `Free / Original / 1:1 / 4:5 / 3:4 / 4:3 / 16:9 / 9:16`, หมุน 90°, สไลเดอร์ปรับเอียง `-45°..+45°`, และพลิกซ้าย-ขวา) ประมวลผลจริงด้วย Sharp
 - [x] **Manual Caption Mode vs AI Generate Mode**: สลับเลือกระหว่างให้ AI เจนจากบรีฟ หรือเขียนแคปชัน + Hashtags เอง (ข้ามการเรียก AI copy & Vision 100%, 0 tokens)
 - [x] **Fit Mode Creative Controls & 1-Click Image Export (`/api/campaigns/[id]/variants/[variantId]/download`)**: เพิ่มคำอธิบาย JA/EN ชัดเจนสำหรับ `Smart Crop`, `Blur Pad`, `Solid Pad`, ปุ่มลัด **Focal Point Presets** (`Center`, `Top / Face`, `Left`, `Right`), ตัวปรับ **Blur Strength / Background Brightness**, ตัวเลือก **Frame Background Color Swatches + Color Picker + Frame Margin (`0% / 4% / 8% / 14%`)**, และปุ่ม **Download / Download All Selected** แบบทีละไฟล์ (ไม่สร้าง `.zip` อัตโนมัติ)
+- [x] **Dual Preview Reading Modes (`Feed View Collapsed` vs `Full Reading`)**: สลับดูได้ทั้งมุมมองแบบย่อบนฟีดจริง (ตัดบรรทัด/ตัวอักษรตามลิมิต LinkedIn / Facebook / Instagram / X พร้อมปุ่ม `さらに表示 / もっと見る / 続きを読む`) และแบบอ่านเต็ม (`Full Reading`) ทั้งในโหมด `4SNS一括プレビュー` และ `Feed Preview` รายแพลตฟอร์ม พร้อมป้ายสถานะ `Folded` / `Fits in feed` และปุ่มสลับรายใบ
 
 ### ยังไม่ได้ทำ `[ ]`
 - *(ครบทุกฟีเจอร์หลักใน Phase 3 แล้ว)*
