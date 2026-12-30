@@ -329,11 +329,10 @@ export async function POST(request: Request) {
         ? "1:1"
         : spec.defaultAspectRatio;
 
-    for (let idx = 0; idx < rawBuffers.length; idx++) {
-      const { asset, buffer, ext } = rawBuffers[idx];
-      const variantId = randomUUID();
-
-      if (isVideoCampaign) {
+    if (isVideoCampaign) {
+      for (let idx = 0; idx < rawBuffers.length; idx++) {
+        const { asset, buffer, ext } = rawBuffers[idx];
+        const variantId = randomUUID();
         const processedVideo = await processVideoVariant({
           sourceBuffer: buffer,
           sourceExt: ext,
@@ -365,34 +364,44 @@ export async function POST(request: Request) {
           createdAt: now,
           updatedAt: now,
         });
-      } else {
-        const processed = await processImageVariant({
-          sourceBuffer: buffer,
-          aspectRatio,
-          fitMode,
-          focalX: asset.aiFocalX,
-          focalY: asset.aiFocalY,
-          brandBgHex: guidelines.brandColors.background,
-        });
-
-        const processedR2Key = `campaigns/${campaignId}/processed/${platform}/${variantId}-v1.jpg`;
-        await saveMediaBuffer(processedR2Key, processed.buffer, processed.contentType);
-
-        mediaVariants.push({
-          id: variantId,
-          platformPostId: postId,
-          mediaAssetId: asset.id,
-          selected: idx < spec.maxImages,
-          fitMode,
-          focalX: asset.aiFocalX,
-          focalY: asset.aiFocalY,
-          aspectRatio,
-          processedR2Key,
-          sortOrder: idx,
-          createdAt: now,
-          updatedAt: now,
-        });
       }
+    } else {
+      const processedVariants = await Promise.all(
+        rawBuffers.map(async ({ asset, buffer }, idx) => {
+          const variantId = randomUUID();
+          const processed = await processImageVariant({
+            sourceBuffer: buffer,
+            aspectRatio,
+            fitMode,
+            focalX: asset.aiFocalX,
+            focalY: asset.aiFocalY,
+            brandBgHex: guidelines.brandColors.background,
+          });
+
+          const processedR2Key = `campaigns/${campaignId}/processed/${platform}/${variantId}-v1.jpg`;
+          await saveMediaBuffer(
+            processedR2Key,
+            processed.buffer,
+            processed.contentType
+          );
+
+          return {
+            id: variantId,
+            platformPostId: postId,
+            mediaAssetId: asset.id,
+            selected: idx < spec.maxImages,
+            fitMode,
+            focalX: asset.aiFocalX,
+            focalY: asset.aiFocalY,
+            aspectRatio,
+            processedR2Key,
+            sortOrder: idx,
+            createdAt: now,
+            updatedAt: now,
+          } satisfies PlatformMediaVariant;
+        })
+      );
+      mediaVariants.push(...processedVariants);
     }
   }
 

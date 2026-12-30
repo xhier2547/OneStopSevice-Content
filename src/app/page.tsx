@@ -19,7 +19,7 @@ import { isSupabaseAdminConfigured } from "@/lib/supabase/admin";
 import { getStorageProvider } from "@/lib/storage";
 import { isR2Configured } from "@/lib/r2";
 import { getActiveAiProvider } from "@/lib/ai/gemini";
-import { listCampaigns } from "@/lib/campaign-store";
+import { listCampaignSummaries } from "@/lib/campaign-store";
 import { listPublishLogs } from "@/lib/publish-store";
 import { getMediaUrl } from "@/lib/storage";
 import { AnalyticsSummary } from "@/components/dashboard/analytics-summary";
@@ -37,35 +37,27 @@ async function DashboardContent() {
   const aiProvider = getActiveAiProvider();
   const publishMode = process.env.APP_PUBLISH_MODE ?? "dry_run";
 
-  const [bundles, publishLogs] = await Promise.all([
-    listCampaigns(),
+  const [summaries, publishLogs] = await Promise.all([
+    listCampaignSummaries(),
     listPublishLogs(200),
   ]);
 
-  const calendarItems: CalendarCampaignItem[] = bundles.map((bundle) => {
-    const firstAsset = bundle.mediaAssets[0];
-    return {
-      id: bundle.campaign.id,
-      title: bundle.campaign.title,
-      rawBriefJp: bundle.campaign.rawBriefJp,
-      status: bundle.campaign.status,
-      createdAt: bundle.campaign.createdAt,
-      thumbUrl: firstAsset ? getMediaUrl(firstAsset.r2Key) : null,
-      mediaCount: bundle.mediaAssets.length,
-      posts: bundle.platformPosts.map((p) => ({
-        platform: p.platform,
-        enabled: p.enabled,
-        publishStatus: p.publishStatus,
-        scheduledAt: p.scheduledAt ?? null,
-      })),
-    };
-  });
+  const calendarItems: CalendarCampaignItem[] = summaries.map((summary) => ({
+    id: summary.campaign.id,
+    title: summary.campaign.title,
+    rawBriefJp: summary.campaign.rawBriefJp,
+    status: summary.campaign.status,
+    createdAt: summary.campaign.createdAt,
+    thumbUrl: summary.firstAssetKey ? getMediaUrl(summary.firstAssetKey) : null,
+    mediaCount: summary.mediaCount,
+    posts: summary.posts,
+  }));
 
   const counts = {
-    draft: bundles.filter((b) => b.campaign.status === "draft").length,
-    in_review: bundles.filter((b) => b.campaign.status === "in_review").length,
-    scheduled: bundles.filter((b) => b.campaign.status === "scheduled").length,
-    published: bundles.filter((b) => b.campaign.status === "published").length,
+    draft: summaries.filter((b) => b.campaign.status === "draft").length,
+    in_review: summaries.filter((b) => b.campaign.status === "in_review").length,
+    scheduled: summaries.filter((b) => b.campaign.status === "scheduled").length,
+    published: summaries.filter((b) => b.campaign.status === "published").length,
   };
 
   const metrics = [

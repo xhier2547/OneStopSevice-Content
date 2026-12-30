@@ -308,6 +308,8 @@ export function SocialFeedMockup({
                 <img
                   src={img.url!}
                   alt={`LinkedIn media ${idx + 1}`}
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover"
                 />
                 {idx === 3 && images.length > 4 && (
@@ -432,6 +434,8 @@ export function SocialFeedMockup({
                     <img
                       src={img.url!}
                       alt={`X media ${idx + 1}`}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover"
                     />
                   </div>
@@ -474,6 +478,8 @@ export function SocialFeedMockup({
                     <img
                       src={img.url!}
                       alt={`X media ${idx + 1}`}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover"
                     />
                   </div>
@@ -605,6 +611,8 @@ export function SocialFeedMockup({
                 <img
                   src={img.url!}
                   alt={`Facebook media ${idx + 1}`}
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover"
                 />
                 {idx === 3 && images.length > 4 && (

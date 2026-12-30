@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -33,7 +34,13 @@ import {
   Check,
   ChevronDown,
 } from "lucide-react";
-import { VisualImageCropper } from "@/components/campaigns/visual-image-cropper";
+const VisualImageCropper = dynamic(
+  () =>
+    import("@/components/campaigns/visual-image-cropper").then(
+      (mod) => mod.VisualImageCropper
+    ),
+  { ssr: false }
+);
 import type { CropRect } from "@/lib/media-processor";
 import {
   SocialFeedMockup,
@@ -144,10 +151,12 @@ export function ReviewStudio({
   initialData,
   initialPlatform,
   connections = [],
+  initialNdaTerms,
 }: {
   initialData: ReviewStudioInitialData;
   initialPlatform?: Platform;
   connections?: SafeSocialConnection[];
+  initialNdaTerms?: string[];
 }) {
   const { t, locale } = useLanguage();
   const [campaignStatus, setCampaignStatus] = useState<CampaignStatus>(
@@ -197,9 +206,10 @@ export function ReviewStudio({
   const [toneResult, setToneResult] = useState<ToneCheckResult | null>(null);
   const [generatingHooks, setGeneratingHooks] = useState(false);
   const [hookVariants, setHookVariants] = useState<HookVariant[]>([]);
-  const [ndaTerms, setNdaTerms] = useState<string[]>([]);
+  const [ndaTerms, setNdaTerms] = useState<string[]>(initialNdaTerms ?? []);
 
   useEffect(() => {
+    if (initialNdaTerms !== undefined) return;
     let active = true;
     async function loadNdaTerms() {
       try {
@@ -216,7 +226,7 @@ export function ReviewStudio({
     return () => {
       active = false;
     };
-  }, []);
+  }, [initialNdaTerms]);
 
   const [activePlatform, setActivePlatform] = useState<Platform>(
     initialPlatform ?? "linkedin"
@@ -1807,6 +1817,8 @@ export function ReviewStudio({
                             src={variant.url}
                             alt={`Variant ${idx + 1}`}
                             draggable={false}
+                            loading="lazy"
+                            decoding="async"
                             className="w-20 h-20 object-cover select-none"
                           />
                         )}

@@ -256,6 +256,124 @@ export async function listCampaigns(): Promise<CampaignBundle[]> {
   );
 }
 
+export interface CampaignSummary {
+  campaign: Pick<Campaign, "id" | "title" | "rawBriefJp" | "status" | "createdAt">;
+  firstAssetKey: string | null;
+  mediaCount: number;
+  posts: {
+    platform: Platform;
+    enabled: boolean;
+    publishStatus: PublishStatus;
+    scheduledAt: string | null;
+  }[];
+}
+
+export async function listCampaignSummaries(): Promise<CampaignSummary[]> {
+  if (isSupabaseAdminConfigured()) {
+    const sb = createAdminSupabaseClient();
+    const { data: campaigns, error } = await sb
+      .from("campaigns")
+      .select("id, title, raw_brief_jp, status, created_at")
+      .order("created_at", { ascending: false });
+
+    if (error) throw new Error(`Supabase listCampaignSummaries: ${error.message}`);
+    if (!campaigns || campaigns.length === 0) return [];
+
+    const ids = campaigns.map((c) => c.id as string);
+    const [{ data: assets }, { data: posts }] = await Promise.all([
+      sb
+        .from("media_assets")
+        .select("campaign_id, r2_key, sort_order")
+        .in("campaign_id", ids)
+        .order("sort_order", { ascending: true }),
+      sb
+        .from("platform_posts")
+        .select("campaign_id, platform, enabled, publish_status, scheduled_at")
+        .in("campaign_id", ids),
+    ]);
+
+    const assetsByCampaign = new Map<string, { firstKey: string | null; count: number }>();
+    for (const a of (assets ?? []) as { campaign_id: string; r2_key: string }[]) {
+      const prev = assetsByCampaign.get(a.campaign_id);
+      if (!prev) {
+        assetsByCampaign.set(a.campaign_id, { firstKey: a.r2_key, count: 1 });
+      } else {
+        prev.count += 1;
+      }
+    }
+
+    const postsByCampaign = new Map<
+      string,
+      CampaignSummary["posts"]
+    >();
+    for (const p of (posts ?? []) as {
+      campaign_id: string;
+      platform: Platform;
+      enabled: boolean;
+      publish_status: PublishStatus;
+      scheduled_at: string | null;
+    }[]) {
+      const list = postsByCampaign.get(p.campaign_id) ?? [];
+      list.push({
+        platform: p.platform,
+        enabled: p.enabled,
+        publishStatus: p.publish_status,
+        scheduledAt: p.scheduled_at ?? null,
+      });
+      postsByCampaign.set(p.campaign_id, list);
+    }
+
+    return (
+      campaigns as {
+        id: string;
+        title: string;
+        raw_brief_jp: string;
+        status: CampaignStatus;
+        created_at: string;
+      }[]
+    ).map((c) => {
+      const assetInfo = assetsByCampaign.get(c.id);
+      return {
+        campaign: {
+          id: c.id,
+          title: c.title,
+          rawBriefJp: c.raw_brief_jp,
+          status: c.status,
+          createdAt: c.created_at,
+        },
+        firstAssetKey: assetInfo?.firstKey ?? null,
+        mediaCount: assetInfo?.count ?? 0,
+        posts: postsByCampaign.get(c.id) ?? [],
+      };
+    });
+  }
+
+  const bundles = await readAllBundles();
+  return bundles
+    .sort(
+      (a, b) =>
+        new Date(b.campaign.createdAt).getTime() -
+        new Date(a.campaign.createdAt).getTime()
+    )
+    .map((b) => ({
+      campaign: {
+        id: b.campaign.id,
+        title: b.campaign.title,
+        rawBriefJp: b.campaign.rawBriefJp,
+        status: b.campaign.status,
+        createdAt: b.campaign.createdAt,
+      },
+      firstAssetKey: b.mediaAssets[0]?.r2Key ?? null,
+      mediaCount: b.mediaAssets.length,
+      posts: b.platformPosts.map((p) => ({
+        platform: p.platform,
+        enabled: p.enabled,
+        publishStatus: p.publishStatus,
+        scheduledAt: p.scheduledAt ?? null,
+      })),
+    }));
+}
+
 export async function getCampaignById(
   id: string
 ): Promise<CampaignBundle | null> {

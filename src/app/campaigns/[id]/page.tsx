@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { PLATFORMS, type Platform } from "@/types/domain";
 import { getCampaignById } from "@/lib/campaign-store";
+import { getNdaRestrictedTerms } from "@/lib/knowledge-store";
 import { listConnections, toSafeConnection } from "@/lib/publish-store";
 import { getMediaUrl } from "@/lib/storage";
 import { ReviewStudio } from "@/components/campaigns/review-studio";
@@ -10,10 +11,11 @@ async function CampaignDetailContent(props: {
   params: Promise<{ id: string }>;
   searchParams: Promise<{ platform?: string }>;
 }) {
-  const [{ id }, query, allConnections] = await Promise.all([
+  const [{ id }, query, allConnections, ndaTerms] = await Promise.all([
     props.params,
     props.searchParams,
     listConnections(),
+    getNdaRestrictedTerms(),
   ]);
   const bundle = await getCampaignById(id);
 
@@ -32,6 +34,7 @@ async function CampaignDetailContent(props: {
     <ReviewStudio
       initialPlatform={initialPlatform}
       connections={allConnections.map(toSafeConnection)}
+      initialNdaTerms={ndaTerms}
       initialData={{
         campaign: bundle.campaign,
         platformPosts: bundle.platformPosts,

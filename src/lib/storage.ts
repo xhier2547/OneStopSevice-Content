@@ -62,6 +62,7 @@ export async function saveMediaBuffer(
         Key: cleanKey,
         Body: buffer,
         ContentType: contentType,
+        CacheControl: "public, max-age=31536000, immutable",
       })
     );
     return getR2PublicUrl(cleanKey);
@@ -74,6 +75,7 @@ export async function saveMediaBuffer(
       .from(bucket)
       .upload(cleanKey, buffer, {
         contentType,
+        cacheControl: "31536000",
         upsert: true,
       });
     if (error) {
